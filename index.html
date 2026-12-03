@@ -1,0 +1,344 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MarketPulse</title>
+<meta name="description" content="MarketPulse: one dashboard for Indian markets — indices, sector rotation, stocks near highs, bulk and block deals, F&amp;O positioning and MCX commodity volumes. Updated every trading evening.">
+<meta property="og:title" content="MarketPulse">
+<meta property="og:description" content="Indian markets in one place: indices, sector rotation, highs, bulk and block deals, F&amp;O positioning and MCX volumes.">
+<meta name="theme-color" content="#0c1018" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="assets/style.css">
+<script>
+  try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
+</script>
+</head>
+<body>
+<header class="bar">
+  <div class="bar-in">
+    <a class="brand" href="#overview" aria-label="MarketPulse home">
+      <svg viewBox="0 0 34 22" aria-hidden="true"><path d="M1 13h7l3-9 5 16 4-11 2 4h11" fill="none" stroke="var(--accent)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span>Market<b>Pulse</b></span>
+    </a>
+    <span class="fresh" id="fresh"><span class="dot" id="fresh-dot"></span><span id="fresh-text">Loading data…</span></span>
+    <div class="tools">
+      <button class="theme-btn" id="theme-btn" type="button" aria-label="Switch light or dark theme">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z" fill="currentColor"/></svg>
+      </button>
+    </div>
+    <nav class="nav" aria-label="Sections">
+      <a href="#overview">Overview</a>
+      <a href="#markets">Indices</a>
+      <a href="#rotation">Sector rotation</a>
+      <a href="#highs">Highs</a>
+      <a href="#deals">Bulk &amp; block deals</a>
+      <a href="#fno">F&amp;O positioning</a>
+      <a href="#mcx">MCX commodities</a>
+      <a href="#about">About</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <div class="loading" id="loading">Loading market data…</div>
+
+  <!-- ================= OVERVIEW ================= -->
+  <section class="page" data-page="overview" hidden>
+    <div class="hero">
+      <div class="hero-text">
+        <span class="eyebrow" id="ov-week"></span>
+        <h1>Nifty 50 this week</h1>
+        <div class="hero-figure"><span class="big" id="ov-nifty"></span><span class="chg" id="ov-nifty-chg"></span></div>
+        <p class="lede" id="ov-summary"></p>
+      </div>
+      <div class="pulse" id="ov-pulse" aria-label="Nifty 50 over the last six months"></div>
+    </div>
+
+    <div class="kpis" id="ov-kpis"></div>
+
+    <div class="grid g2">
+      <div class="card">
+        <div class="card-head"><h2>Broad indices</h2><span class="note">Week-to-date change, with P/E and P/B</span></div>
+        <div class="tbl-wrap short"><table id="ov-broad"></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Valuation vs the last 5 years</h2></div>
+        <p class="note">Where today's P/E sits in its 5-year range. Left is cheaper. The grey tick is the 5-year median.</p>
+        <div class="gauges" id="ov-gauges"></div>
+      </div>
+      <div class="card span2">
+        <div class="card-head"><h2>Sectors this week</h2><span class="note" id="ov-sector-note"></span></div>
+        <div class="heat" id="ov-heat"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Daily breadth</h2><span class="note">Advancing vs declining NSE stocks each session</span></div>
+        <div class="chart" id="ov-breadth" style="min-height:180px"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Biggest movers this week</h2><span class="note">NSE stocks, market cap ₹2,000 cr and up</span></div>
+        <div class="movers">
+          <div><h3 class="up">Top gainers</h3><ul class="mlist" id="ov-gainers"></ul></div>
+          <div><h3 class="down">Top losers</h3><ul class="mlist" id="ov-losers"></ul></div>
+        </div>
+      </div>
+      <div class="card span2">
+        <div class="card-head"><h2>Largest block deals this week</h2><a class="note" href="#deals">All bulk and block deals →</a></div>
+        <div class="tbl-wrap short"><table id="ov-blocks"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= INDICES ================= -->
+  <section class="page" data-page="markets" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Indices</span>
+      <h1>How the major indices have moved</h1>
+      <p class="lede">Each line starts at 100 on the first day of the period, so you can compare returns directly. Pick a period and the indices to show.</p>
+    </div>
+    <div class="card">
+      <div class="controls">
+        <div class="seg" id="mk-range" role="group" aria-label="Period">
+          <button type="button" data-v="63">3M</button><button type="button" data-v="126">6M</button><button type="button" data-v="252" aria-pressed="true">1Y</button><button type="button" data-v="756">3Y</button>
+        </div>
+      </div>
+      <div class="controls" id="mk-series"></div>
+      <div class="chart" id="mk-chart" style="min-height:340px"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Returns table</h2><span class="note" id="mk-ret-note"></span></div>
+      <div class="controls">
+        <div class="seg" id="mk-mode" role="group" aria-label="Return type">
+          <button type="button" data-v="r" aria-pressed="true">Absolute return</button><button type="button" data-v="x">vs Nifty 50</button>
+        </div>
+        <select id="mk-group" aria-label="Group">
+          <option value="">All groups</option><option value="bench">Benchmarks</option><option value="sector">Sectors</option><option value="factor">Factors</option><option value="asset">Other assets</option>
+        </select>
+      </div>
+      <div class="tbl-wrap"><table id="mk-returns"></table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Ratio charts</h2><span class="note">A rising line means the first index is beating the second. Weekly, rebased to 100.</span></div>
+      <div class="controls"><select id="mk-ratio" aria-label="Ratio"></select></div>
+      <div class="chart" id="mk-ratio-chart" style="min-height:280px"></div>
+    </div>
+  </section>
+
+  <!-- ================= ROTATION ================= -->
+  <section class="page" data-page="rotation" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Sector rotation</span>
+      <h1>Where money is moving</h1>
+      <p class="lede">A relative rotation graph (RRG) against the Nifty 500. Right of centre means stronger than the market; above centre means that strength is improving. Sectors tend to move clockwise: Improving → Leading → Weakening → Lagging.</p>
+    </div>
+    <div class="card">
+      <div class="controls">
+        <div class="seg" id="rt-group" role="group" aria-label="Group">
+          <button type="button" data-v="sector" aria-pressed="true">Sectors</button><button type="button" data-v="factor">Factors</button><button type="button" data-v="asset">Assets &amp; caps</button><button type="button" data-v="">All</button>
+        </div>
+        <label class="check">Tail <select id="rt-tail" aria-label="Tail length"><option value="1">none</option><option value="4" selected>4 weeks</option><option value="8">8 weeks</option></select></label>
+      </div>
+      <div class="chart" id="rt-chart" style="min-height:420px"></div>
+      <p class="note" id="rt-asof"></p>
+    </div>
+    <div class="quads" id="rt-quads"></div>
+    <div class="grid g2">
+      <div class="card">
+        <div class="card-head"><h2>Changed quadrant this week</h2></div>
+        <ul class="mlist" id="rt-changed"></ul>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Momentum rising fastest</h2><span class="note">Change in RS-momentum over 4 weeks</span></div>
+        <ul class="mlist" id="rt-rising"></ul>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>All series</h2><span class="note">Excess return = return minus Nifty 50's, in %</span></div>
+      <div class="tbl-wrap"><table id="rt-table"></table></div>
+    </div>
+  </section>
+
+  <!-- ================= HIGHS ================= -->
+  <section class="page" data-page="highs" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Highs scanner</span>
+      <h1>Stocks at or near their highs</h1>
+      <p class="lede">Each evening the scanner checks every NSE stock above ₹500 cr market cap. "Near all-time high" means within 5% of it; "52-week high" means within 2% of the 52-week high but not near the all-time high.</p>
+    </div>
+    <div class="kpis" id="hi-kpis"></div>
+    <div class="card">
+      <div class="card-head"><h2>How many stocks are near highs</h2><span class="note">A rising count is a sign of broad market strength</span></div>
+      <div class="legend"><span><i style="background:var(--s1)"></i>Near all-time high</span><span><i style="background:var(--s2)"></i>Near 52-week high</span></div>
+      <div class="chart" id="hi-hist" style="min-height:220px"></div>
+    </div>
+    <div class="card" id="hi-new-card">
+      <div class="card-head"><h2>Joined the all-time-high list this week</h2><span class="note" id="hi-new-note"></span></div>
+      <div class="tags" id="hi-new"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Latest scan</h2><span class="note" id="hi-asof"></span></div>
+      <div class="controls">
+        <div class="seg" id="hi-list" role="group" aria-label="List">
+          <button type="button" data-v="ath" aria-pressed="true">Near all-time high</button><button type="button" data-v="52w">52-week high</button>
+        </div>
+        <select id="hi-mcap" aria-label="Minimum market cap">
+          <option value="0">Any market cap</option><option value="1000">₹1,000 cr+</option><option value="5000">₹5,000 cr+</option><option value="20000">₹20,000 cr+</option><option value="100000">₹1 lakh cr+</option>
+        </select>
+        <input type="search" id="hi-q" placeholder="Search symbol or company" aria-label="Search">
+        <label class="check"><input type="checkbox" id="hi-newonly"> New highs only</label>
+        <span class="count" id="hi-count"></span>
+      </div>
+      <div class="tbl-wrap"><table id="hi-table"></table></div>
+    </div>
+  </section>
+
+  <!-- ================= DEALS ================= -->
+  <section class="page" data-page="deals" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Bulk &amp; block deals</span>
+      <h1>Big trades on NSE</h1>
+      <p class="lede">Block deals are single trades of ₹10 cr or more in a special window. Bulk deals are trades where one client dealt more than 0.5% of a company's shares in a day. Both are reported by NSE every evening.</p>
+    </div>
+    <div class="kpis" id="dl-kpis"></div>
+    <div class="card">
+      <div class="card-head"><h2>Net buying and selling by stock</h2><span class="note" id="dl-net-note"></span></div>
+      <div class="chart" id="dl-net" style="min-height:300px"></div>
+      <p class="note">Click a bar to list that stock's trades below. Click it again to clear.</p>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>All trades</h2><span class="note" id="dl-date"></span></div>
+      <div class="controls">
+        <input type="search" id="dl-q" placeholder="Search symbol, company or client" aria-label="Search deals">
+        <div class="seg" id="dl-kind" role="group" aria-label="Type"><button type="button" data-v="" aria-pressed="true">All</button><button type="button" data-v="block">Block</button><button type="button" data-v="bulk">Bulk</button></div>
+        <div class="seg" id="dl-side" role="group" aria-label="Side"><button type="button" data-v="" aria-pressed="true">Buy &amp; sell</button><button type="button" data-v="Buy">Buys</button><button type="button" data-v="Sell">Sells</button></div>
+        <span class="count" id="dl-count"></span>
+      </div>
+      <div class="tbl-wrap"><table id="dl-table"></table></div>
+    </div>
+    <div class="grid g2">
+      <div class="card">
+        <div class="card-head"><h2>Week's largest block deals</h2></div>
+        <p class="note">Intraday round trips (a client buying and selling the same stock) removed.</p>
+        <div class="tbl-wrap short"><table id="dl-wk-block"></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Week's largest bulk deals</h2></div>
+        <p class="note">Intraday round trips removed.</p>
+        <div class="tbl-wrap short"><table id="dl-wk-bulk"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= F&O ================= -->
+  <section class="page" data-page="fno" hidden>
+    <div class="page-head">
+      <span class="eyebrow">F&amp;O positioning</span>
+      <h1>Who is long and who is short</h1>
+      <p class="lede">Open interest in index futures by participant type, from NSE's daily participant-wise OI report. "Long share" is long contracts as a share of long plus short.</p>
+    </div>
+    <div class="kpis" id="fo-kpis"></div>
+    <div class="grid g2">
+      <div class="card">
+        <div class="card-head"><h2>Index futures: long share</h2><span class="note" id="fo-dates"></span></div>
+        <div class="legend"><span><i style="background:var(--faint)"></i>Previous week</span><span><i style="background:var(--s1)"></i>Latest</span></div>
+        <div class="chart" id="fo-long" style="min-height:240px"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Net contracts</h2></div>
+        <div class="tbl-wrap short"><table id="fo-table"></table></div>
+        <p class="note">Positive net = more long than short. Futures OI sums to zero across all four groups.</p>
+      </div>
+      <div class="card span2">
+        <div class="card-head"><h2>India VIX</h2><span class="note">Expected 30-day volatility of the Nifty 50. Higher means more fear.</span></div>
+        <div class="gauges" id="fo-vix"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= MCX ================= -->
+  <section class="page" data-page="mcx" hidden>
+    <div class="page-head">
+      <span class="eyebrow">MCX commodities</span>
+      <h1>Commodity exchange volumes</h1>
+      <p class="lede">Turnover on the Multi Commodity Exchange, summed from MCX's daily bhavcopy: futures turnover plus options notional value, split by commodity group.</p>
+    </div>
+    <div class="kpis" id="mx-kpis"></div>
+    <div class="card">
+      <div class="controls">
+        <div class="seg" id="mx-view" role="group" aria-label="Split"><button type="button" data-v="group" aria-pressed="true">By commodity group</button><button type="button" data-v="product">Futures vs options</button></div>
+        <div class="seg" id="mx-range" role="group" aria-label="Period"><button type="button" data-v="12" aria-pressed="true">12M</button><button type="button" data-v="24">24M</button><button type="button" data-v="0">All</button></div>
+      </div>
+      <div class="legend" id="mx-legend"></div>
+      <div class="chart" id="mx-chart" style="min-height:320px"></div>
+      <p class="note">₹ lakh crore. The current month is faded until it is complete.</p>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Daily turnover</h2><span class="note">Last 60 trading days, ₹ lakh crore</span></div>
+      <div class="legend"><span><i style="background:var(--s1)"></i>Futures</span><span><i style="background:var(--s2)"></i>Options notional</span></div>
+      <div class="chart" id="mx-daily" style="min-height:240px"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Monthly figures</h2><span class="note">₹ crore</span></div>
+      <div class="tbl-wrap"><table id="mx-table"></table></div>
+    </div>
+  </section>
+
+  <!-- ================= ABOUT ================= -->
+  <section class="page" data-page="about" hidden>
+    <div class="page-head">
+      <span class="eyebrow">About</span>
+      <h1>About MarketPulse</h1>
+      <p class="lede">MarketPulse is an integrated financial market-tracking and analytical dashboard designed to provide a comprehensive, 360-degree view of financial markets through a single interface.</p>
+    </div>
+    <div class="grid g2">
+      <div class="card prose">
+        <h2>Update schedule</h2>
+        <p>Automated jobs collect the data every trading evening and publish it here. No one types the numbers by hand.</p>
+        <ul>
+          <li><strong>Highs scan</strong>: weekdays around 7:30 pm IST, after NSE publishes closing prices.</li>
+          <li><strong>Bulk &amp; block deals</strong>: weekdays around 8:30 pm IST.</li>
+          <li><strong>Indices, breadth, sectors, rotation, F&amp;O</strong>: weekdays around 9:00 pm IST, week to date.</li>
+          <li><strong>MCX volumes</strong>: each morning for the previous trading day.</li>
+        </ul>
+        <div class="tbl-wrap short"><table id="ab-status"></table></div>
+      </div>
+      <div class="card prose">
+        <h2>Sources</h2>
+        <ul>
+          <li>NSE end-of-day bhavcopy and index data (via NSE's official data services).</li>
+          <li>NSE bulk deal, block deal and participant-wise open interest files.</li>
+          <li>Yahoo Finance daily closes for the rotation graph, gold, silver, Nasdaq 100 and USD/INR.</li>
+          <li>MCX daily bhavcopy for commodity volumes.</li>
+        </ul>
+        <h2>Definitions</h2>
+        <dl>
+          <dt>Breadth</dt><dd>Number of stocks that rose vs fell.</dd>
+          <dt>P/E percentile</dt><dd>Share of the last 5 years when the index's P/E was lower than today.</dd>
+          <dt>RS-ratio / RS-momentum</dt><dd>Relative strength against the Nifty 500 and the rate of change of that strength, both centred on 100.</dd>
+          <dt>Options notional</dt><dd>Contract value of options traded, not premium paid. Expiry days inflate it.</dd>
+        </dl>
+      </div>
+      <div class="card prose span2">
+        <h2>Disclaimer</h2>
+        <p>MarketPulse is for information and education only. It is not investment advice or a recommendation to buy or sell any security. The data is collected automatically and may contain errors or delays; check with the exchange before acting on it. Consult a SEBI-registered adviser before investing.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="foot">
+    <span id="foot-updated">MarketPulse</span>
+    <span>For information only. Not investment advice.</span>
+  </div>
+</footer>
+<div id="tip" hidden></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
+<script src="assets/app.js"></script>
+</body>
+</html>

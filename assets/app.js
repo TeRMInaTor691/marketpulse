@@ -1,0 +1,786 @@
+/* MarketPulse — static dashboard. Reads data/*.json (written by the publishing job) and draws every page. */
+(function () {
+  'use strict';
+
+  // ---------------------------------------------------------------- helpers
+  const $ = (s, el = document) => el.querySelector(s);
+  const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+  const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+  const ok = (v) => v != null && v !== '' && isFinite(v);
+  const parseDay = d3.utcParse('%Y-%m-%d');
+  const parseMonth = d3.utcParse('%Y-%m');
+  const F = {
+    inr: (v, d = 2) => (ok(v) ? Number(v).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—'),
+    int: (v) => (ok(v) ? Math.round(v).toLocaleString('en-IN') : '—'),
+    pct: (v, d = 1) => { if (!ok(v)) return '—'; const r = Number(Number(v).toFixed(d)); return (r > 0 ? '+' : r < 0 ? '−' : '') + Math.abs(r).toFixed(d) + '%'; },
+    plain: (v, d = 1) => (ok(v) ? Number(v).toFixed(d) : '—'),
+    day: (s) => { const d = parseDay(String(s).slice(0, 10)); return d ? d3.utcFormat('%-d %b %Y')(d) : (s || '—'); },
+    dayShort: (s) => { const d = parseDay(String(s).slice(0, 10)); return d ? d3.utcFormat('%-d %b')(d) : (s || '—'); },
+    month: (s) => { const d = parseMonth(s); return d ? d3.utcFormat('%b %Y')(d) : s; },
+    lakh: (cr, d = 2) => (ok(cr) ? (cr / 1e5).toLocaleString('en-IN', { minimumFractionDigits: d, maximumFractionDigits: d }) : '—'),
+  };
+  const signCls = (v) => (ok(v) ? (v > 0 ? 'up' : v < 0 ? 'down' : '') : '');
+  const signed = (v, f = F.pct) => { const s = el('span', 'num ' + signCls(v), f(v)); return s; };
+  const PALETTE = ['var(--s1)', 'var(--s2)', 'var(--s3)', 'var(--s4)', 'var(--s5)', 'var(--s6)', 'var(--s7)', 'var(--s8)'];
+  const reduceMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const errMsg = (node, msg) => { node.replaceChildren(el('p', 'err', msg)); };
+
+  // ---------------------------------------------------------------- tooltip
+  const tip = $('#tip');
+  function tipShow(ev, title, rows) {
+    tip.replaceChildren();
+    if (title) tip.append(el('b', '', title));
+    (rows || []).forEach(([a, b, cls]) => {
+      const r = el('div', 'row'); r.append(el('span', '', a), el('span', cls || '', b)); tip.append(r);
+    });
+    tip.hidden = false;
+    const tw = tip.offsetWidth, th = tip.offsetHeight;
+    let x = ev.clientX + 14, y = ev.clientY + 14;
+    if (x + tw > innerWidth - 8) x = Math.max(8, ev.clientX - tw - 14);
+    if (y + th > innerHeight - 8) y = Math.max(8, ev.clientY - th - 14);
+    tip.style.left = x + 'px'; tip.style.top = y + 'px';
+  }
+  const tipHide = () => { tip.hidden = true; };
+  addEventListener('scroll', tipHide, { passive: true });
+
+  // ---------------------------------------------------------------- chart registry (draw when visible, redraw on resize)
+  const charts = new Map();
+  const ro = new ResizeObserver((entries) => {
+    for (const e of entries) {
+      const c = charts.get(e.target); const w = Math.round(e.contentRect.width);
+      if (c && w > 0 && w !== c.w) { c.w = w; safeDraw(e.target, c.fn, w); }
+    }
+  });
+  function safeDraw(node, fn, w) { try { fn(node, w); } catch (err) { console.error(err); errMsg(node, 'This chart could not be drawn.'); } }
+  function chart(node, fn) { if (!node) return; charts.set(node, { fn, w: 0 }); ro.observe(node); }
+  function redraw(node) { const c = charts.get(node); if (c && node.clientWidth) { c.w = node.clientWidth; safeDraw(node, c.fn, c.w); } }
+
+  function measure(svg, texts, cls) {
+    const g = svg.append('g'); let w = 0;
+    texts.forEach((t) => { const n = g.append('text').attr('class', cls || '').text(t).node(); w = Math.max(w, n.getComputedTextLength()); });
+    g.remove(); return w;
+  }
+  function svgFor(node, w, h, label) {
+    node.replaceChildren();
+    return d3.select(node).append('svg').attr('viewBox', `0 0 ${w} ${h}`).attr('height', h).attr('role', 'img').attr('aria-label', label);
+  }
+  function yAxisLeft(svg, y, ticks, fmt, x0, x1) {
+    svg.append('g').selectAll('line').data(ticks).join('line').attr('class', 'gridline').attr('x1', x0).attr('x2', x1).attr('y1', y).attr('y2', y);
+    svg.append('g').selectAll('text').data(ticks).join('text').attr('x', x0 - 8).attr('y', y).attr('dy', '0.32em').attr('text-anchor', 'end').text(fmt);
+  }
+
+  // ---------------------------------------------------------------- charts
+  // multi-line time series with a hover rule
+  function lineChart(node, w, o) {
+    const H = o.height || 320;
+    const svg = svgFor(node, w, H, o.label);
+    const vals = o.series.flatMap((s) => s.v.filter(ok));
+    if (!vals.length) { node.replaceChildren(el('p', 'empty', 'No data for this period.')); return; }
+    const y = d3.scaleLinear().domain(d3.extent(vals)).nice().range([H - 26, 10]);
+    const ticks = y.ticks(Math.max(3, Math.floor(H / 60)));
+    const yf = o.yFmt || d3.format(',');
+    const m = { l: measure(svg, ticks.map(yf)) + 14, r: o.right || 14 };
+    const x = d3.scaleUtc().domain(d3.extent(o.x)).range([m.l, w - m.r]);
+    yAxisLeft(svg, y, ticks, yf, m.l, w - m.r);
+    if (ok(o.ref)) svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(o.ref)).attr('y2', y(o.ref)).style('stroke', 'var(--faint)').style('stroke-dasharray', '3 3');
+    svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - 26})`)
+      .call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((w - m.l) / 95))).tickSizeOuter(0));
+    const line = d3.line().defined(ok).x((v, i) => x(o.x[i])).y((v) => y(v));
+    o.series.forEach((s) => {
+      svg.append('path').attr('d', line(s.v)).style('fill', 'none').style('stroke', s.color).style('stroke-width', s.width || 1.8).style('stroke-linejoin', 'round');
+      let li = s.v.length - 1; while (li >= 0 && !ok(s.v[li])) li--;
+      if (li >= 0) svg.append('circle').attr('cx', x(o.x[li])).attr('cy', y(s.v[li])).attr('r', 3).style('fill', s.color);
+    });
+    const rule = svg.append('line').attr('y1', 10).attr('y2', H - 26).style('stroke', 'var(--faint)').attr('opacity', 0);
+    const dots = svg.append('g');
+    const xs = o.x.map(Number);
+    svg.append('rect').attr('x', m.l).attr('y', 0).attr('width', Math.max(0, w - m.l - m.r)).attr('height', H - 26).style('fill', 'transparent')
+      .on('pointermove', (ev) => {
+        const [px] = d3.pointer(ev); const i = d3.bisectCenter(xs, +x.invert(px));
+        rule.attr('x1', x(o.x[i])).attr('x2', x(o.x[i])).attr('opacity', 1);
+        dots.selectAll('circle').data(o.series.filter((s) => ok(s.v[i]))).join('circle').attr('r', 4).attr('cx', x(o.x[i])).attr('cy', (s) => y(s.v[i])).style('fill', (s) => s.color).style('stroke', 'var(--surface)').style('stroke-width', 2);
+        const rows = o.series.filter((s) => ok(s.v[i])).sort((a, b) => b.v[i] - a.v[i]).map((s) => [s.name, (o.tipFmt || yf)(s.v[i])]);
+        tipShow(ev, d3.utcFormat('%-d %b %Y')(o.x[i]), rows);
+      })
+      .on('pointerleave', () => { rule.attr('opacity', 0); dots.selectAll('*').remove(); tipHide(); });
+  }
+
+  // horizontal diverging bars (positive right, negative left)
+  function divBars(node, w, rows, o) {
+    const bar = o.bar || 20, gap = 6;
+    const H = 34 + Math.max(1, rows.length) * (bar + gap);
+    const svg = svgFor(node, w, H, o.label);
+    if (!rows.length) { node.replaceChildren(el('p', 'empty', o.empty || 'Nothing to show.')); return; }
+    const m = { t: 6, l: measure(svg, rows.map(o.name)) + 14, r: 16, b: 26 };
+    const lim = d3.max(rows, (d) => Math.abs(o.value(d))) || 1;
+    const x = d3.scaleLinear().domain([-lim, lim]).range([m.l, w - m.r]).nice();
+    const y = (i) => m.t + i * (bar + gap);
+    svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - m.b})`)
+      .call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((w - m.l) / 80))).tickFormat(o.tick || d3.format(',')).tickSizeOuter(0));
+    svg.append('line').attr('x1', x(0)).attr('x2', x(0)).attr('y1', 0).attr('y2', H - m.b).style('stroke', 'var(--faint)');
+    const g = svg.append('g');
+    g.selectAll('rect.b').data(rows).join('rect').attr('class', 'b')
+      .attr('x', (d) => Math.min(x(0), x(o.value(d)))).attr('y', (d, i) => y(i))
+      .attr('width', (d) => Math.max(1, Math.abs(x(o.value(d)) - x(0)))).attr('height', bar).attr('rx', 3)
+      .style('fill', (d) => (o.value(d) < 0 ? 'var(--down)' : 'var(--up)'))
+      .style('opacity', (d) => (!o.selected || o.key(d) === o.selected ? 0.9 : 0.3));
+    g.selectAll('text.nm').data(rows).join('text').attr('class', 'nm').attr('x', m.l - 8).attr('y', (d, i) => y(i) + bar / 2).attr('dy', '0.32em').attr('text-anchor', 'end')
+      .style('font-weight', (d) => (o.key(d) === o.selected ? 600 : 400)).style('fill', 'var(--ink)').text(o.name);
+    g.selectAll('text.v').data(rows).join('text').attr('class', 'v').attr('y', (d, i) => y(i) + bar / 2).attr('dy', '0.32em')
+      .style('font-family', 'var(--f-mono)').text((d) => o.fmt(o.value(d)))
+      .each(function (d) {
+        const v = o.value(d), tw = this.getComputedTextLength() + 8, room = v < 0 ? x(v) - m.l : w - m.r - x(v);
+        const inside = room < tw && Math.abs(x(v) - x(0)) > tw; const s = d3.select(this);
+        if (v < 0) s.attr('x', inside ? x(v) + 4 : x(v) - 4).attr('text-anchor', inside ? 'start' : 'end');
+        else s.attr('x', inside ? x(v) - 4 : x(v) + 4).attr('text-anchor', inside ? 'end' : 'start');
+        if (inside) s.style('fill', 'var(--surface)');
+      });
+    g.selectAll('rect.hit').data(rows).join('rect').attr('class', 'hit').attr('x', 0).attr('y', (d, i) => y(i) - gap / 2).attr('width', w).attr('height', bar + gap).style('fill', 'transparent')
+      .on('pointermove', (ev, d) => tipShow(ev, o.tipTitle(d), o.tipRows(d))).on('pointerleave', tipHide)
+      .on('click', (ev, d) => o.onClick && o.onClick(d));
+  }
+
+  // vertical stacked bars over categories
+  function stackBars(node, w, o) {
+    const H = o.height || 300;
+    const svg = svgFor(node, w, H, o.label);
+    const rows = o.rows; if (!rows.length) { node.replaceChildren(el('p', 'empty', 'No data.')); return; }
+    const keys = o.keys.map((k) => k.key);
+    const st = d3.stack().keys(keys).value((r, k) => (ok(r[k]) ? r[k] : 0))(rows);
+    const y = d3.scaleLinear().domain([0, d3.max(rows, (r) => d3.sum(keys, (k) => (ok(r[k]) ? r[k] : 0))) || 1]).nice().range([H - 26, 8]);
+    const ticks = y.ticks(5), yf = o.yFmt || d3.format(',');
+    const m = { l: measure(svg, ticks.map(yf)) + 14, r: 6 };
+    const x = d3.scaleBand().domain(rows.map((r, i) => i)).range([m.l, w - m.r]).padding(0.2);
+    yAxisLeft(svg, y, ticks, yf, m.l, w - m.r);
+    const every = Math.max(1, Math.ceil(rows.length / Math.max(2, Math.floor((w - m.l) / 58))));
+    svg.append('g').selectAll('text').data(rows.map((r, i) => i).filter((i) => (rows.length - 1 - i) % every === 0)).join('text')
+      .attr('x', (i) => x(i) + x.bandwidth() / 2).attr('y', H - 8).attr('text-anchor', 'middle').text((i) => o.xLabel(rows[i]))
+      .each(function () { const t = this.getComputedTextLength(), cx = +this.getAttribute('x'); if (cx - t / 2 < m.l - 10) this.setAttribute('x', m.l - 10 + t / 2); if (cx + t / 2 > w) this.setAttribute('x', w - t / 2); });
+    svg.append('g').selectAll('g').data(st).join('g').style('fill', (s, i) => o.keys[i].color)
+      .selectAll('rect').data((s) => s.map((p, i) => [p, i])).join('rect')
+      .attr('x', ([, i]) => x(i)).attr('width', x.bandwidth()).attr('y', ([p]) => y(p[1])).attr('height', ([p]) => Math.max(0, y(p[0]) - y(p[1])))
+      .style('opacity', ([, i]) => (o.faded && o.faded(rows[i]) ? 0.4 : 1));
+    svg.append('g').selectAll('rect').data(rows.map((r, i) => i)).join('rect').attr('class', 'hit')
+      .attr('x', (i) => x(i) - (x.step() - x.bandwidth()) / 2).attr('width', x.step()).attr('y', 0).attr('height', H - 26).style('fill', 'transparent')
+      .on('pointermove', (ev, i) => tipShow(ev, o.tipTitle(rows[i]), o.tipRows(rows[i]))).on('pointerleave', tipHide);
+  }
+
+  // vertical grouped bars
+  function groupBars(node, w, o) {
+    const H = o.height || 240;
+    const svg = svgFor(node, w, H, o.label);
+    if (!o.cats.length) { node.replaceChildren(el('p', 'empty', 'No data.')); return; }
+    const all = o.cats.flatMap((c) => o.groups.map((g) => o.value(c, g))).filter(ok);
+    const y = d3.scaleLinear().domain(o.yDomain || [0, d3.max(all) || 1]).nice().range([H - 26, 10]);
+    const ticks = y.ticks(5), yf = o.yFmt || d3.format(',');
+    const m = { l: measure(svg, ticks.map(yf)) + 14, r: 6 };
+    const x0 = d3.scaleBand().domain(o.cats.map((c, i) => i)).range([m.l, w - m.r]).padding(0.25);
+    const x1 = d3.scaleBand().domain(o.groups.map((g, i) => i)).range([0, x0.bandwidth()]).padding(0.08);
+    yAxisLeft(svg, y, ticks, yf, m.l, w - m.r);
+    if (ok(o.ref)) svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(o.ref)).attr('y2', y(o.ref)).style('stroke', 'var(--faint)').style('stroke-dasharray', '3 3');
+    const every = Math.max(1, Math.ceil(o.cats.length / Math.max(2, Math.floor((w - m.l) / 56))));
+    svg.append('g').selectAll('text').data(o.cats.map((c, i) => i).filter((i) => (o.cats.length - 1 - i) % every === 0)).join('text')
+      .attr('x', (i) => x0(i) + x0.bandwidth() / 2).attr('y', H - 8).attr('text-anchor', 'middle').text((i) => o.catLabel(o.cats[i]));
+    const g = svg.append('g');
+    o.cats.forEach((c, ci) => o.groups.forEach((gr, gi) => {
+      const v = o.value(c, gr); if (!ok(v)) return;
+      const color = typeof gr.color === 'function' ? gr.color(v) : gr.color;
+      g.append('rect').attr('x', x0(ci) + x1(gi)).attr('width', x1.bandwidth()).attr('y', Math.min(y(v), y(0))).attr('height', Math.max(1, Math.abs(y(0) - y(v)))).attr('rx', 2).style('fill', color);
+      if (o.showValues && x1.bandwidth() > 26) g.append('text').attr('x', x0(ci) + x1(gi) + x1.bandwidth() / 2).attr('y', y(v) - 5).attr('text-anchor', 'middle').style('font-family', 'var(--f-mono)').text(o.valFmt(v));
+    }));
+    svg.append('g').selectAll('rect').data(o.cats.map((c, i) => i)).join('rect').attr('class', 'hit')
+      .attr('x', (i) => x0(i) - (x0.step() - x0.bandwidth()) / 2).attr('width', x0.step()).attr('y', 0).attr('height', H - 26).style('fill', 'transparent')
+      .on('pointermove', (ev, i) => tipShow(ev, o.tipTitle(o.cats[i]), o.groups.map((gr) => [gr.label, (o.valFmt || yf)(o.value(o.cats[i], gr))]))).on('pointerleave', tipHide);
+  }
+
+  // ---------------------------------------------------------------- sortable table
+  function makeTable(tableEl, cols, opts = {}) {
+    const st = { sort: opts.sort || null, rows: [] };
+    tableEl.replaceChildren();
+    const hr = tableEl.createTHead().insertRow();
+    cols.forEach((c) => {
+      const th = el('th', c.num ? 'n' : '', c.label); c.th = th;
+      if (c.sort !== false) {
+        th.classList.add('sort'); th.tabIndex = 0;
+        const go = () => { st.sort = st.sort && st.sort.key === c.key ? { key: c.key, dir: -st.sort.dir } : { key: c.key, dir: c.num ? -1 : 1 }; paint(); };
+        th.addEventListener('click', go);
+        th.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); go(); } });
+      }
+      hr.append(th);
+    });
+    const tb = tableEl.createTBody();
+    const get = (c, r) => (c.get ? c.get(r) : r[c.key]);
+    function paint() {
+      cols.forEach((c) => { if (c.sort !== false) c.th.setAttribute('aria-sort', st.sort && st.sort.key === c.key ? (st.sort.dir > 0 ? 'ascending' : 'descending') : 'none'); });
+      let rows = st.rows;
+      if (st.sort) {
+        const c = cols.find((k) => k.key === st.sort.key);
+        rows = rows.slice().sort((a, b) => {
+          const x = get(c, a), y = get(c, b);
+          if (!ok(x) && !ok(y) && (x == null || y == null)) return (x == null) - (y == null);
+          const cmp = ok(x) && ok(y) ? x - y : String(x ?? '').localeCompare(String(y ?? ''));
+          return cmp * st.sort.dir;
+        });
+      }
+      if (opts.limit) rows = rows.slice(0, opts.limit());
+      if (!rows.length) { const tr = tb.insertRow(); tb.replaceChildren(tr); const td = tr.insertCell(); td.colSpan = cols.length; td.className = 'empty'; td.textContent = opts.empty || 'Nothing matches.'; return; }
+      tb.replaceChildren(...rows.map((r) => {
+        const tr = el('tr');
+        cols.forEach((c) => {
+          const v = get(c, r); const td = el('td', [c.num ? 'n' : '', c.wrap ? 'w' : ''].join(' ').trim());
+          const out = c.fmt ? c.fmt(v, r) : (v == null || v === '' ? '—' : v);
+          if (out instanceof Node) td.append(out); else td.textContent = out;
+          if (c.cls) { const k = c.cls(v, r); if (k) td.classList.add(k); }
+          tr.append(td);
+        });
+        return tr;
+      }));
+    }
+    return { set(rows) { st.rows = rows || []; paint(); }, repaint: paint };
+  }
+
+  // segmented controls: buttons with data-v inside a .seg
+  function seg(id, onChange) {
+    const g = document.getElementById(id); if (!g) return () => null;
+    const btns = $$('button', g);
+    if (!btns.some((b) => b.getAttribute('aria-pressed') === 'true')) btns[0].setAttribute('aria-pressed', 'true');
+    btns.forEach((b) => { if (!b.hasAttribute('aria-pressed')) b.setAttribute('aria-pressed', 'false'); });
+    btns.forEach((b) => b.addEventListener('click', () => { btns.forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); onChange(b.dataset.v); }));
+    return () => (btns.find((b) => b.getAttribute('aria-pressed') === 'true') || btns[0]).dataset.v;
+  }
+  function kpis(container, items) {
+    container.replaceChildren(...items.map((it) => {
+      const k = el(it.href ? 'a' : 'div', 'kpi'); if (it.href) k.href = it.href;
+      const v = el('span', 'v ' + (it.cls || ''), it.v);
+      k.append(el('span', 'k', it.k), v, el('span', 's', it.s || ''));
+      return k;
+    }));
+  }
+
+  // ---------------------------------------------------------------- theme
+  $('#theme-btn').addEventListener('click', () => {
+    const cur = document.documentElement.dataset.theme || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    const next = cur === 'dark' ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    try { localStorage.setItem('mp-theme', next); } catch (e) { /* storage blocked */ }
+  });
+
+  // ---------------------------------------------------------------- router
+  const PAGES = { overview: 'Overview', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', deals: 'Bulk & block deals', fno: 'F&O positioning', mcx: 'MCX commodities', about: 'About' };
+  let current = null;
+  function route() {
+    let p = location.hash.replace('#', '');
+    if (!PAGES[p]) p = 'overview';
+    $$('.page').forEach((s) => { s.hidden = s.dataset.page !== p; });
+    $$('.nav a').forEach((a) => { if (a.getAttribute('href') === '#' + p) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+    document.title = p === 'overview' ? 'MarketPulse — Indian markets in one place' : `${PAGES[p]} · MarketPulse`;
+    if (current && current !== p) scrollTo({ top: 0 });
+    current = p; tipHide();
+    const active = $('.nav a[aria-current="page"]'); if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  addEventListener('hashchange', route);
+
+  // ---------------------------------------------------------------- data
+  const D = {};
+  async function getJSON(name, v) {
+    const r = await fetch(`data/${name}.json?v=${encodeURIComponent(v)}`, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
+    return r.json();
+  }
+
+  // ================================================================ PAGES
+  function renderOverview() {
+    const M = D.market;
+    if (!M) { errMsg($('#ov-summary'), 'Market data is not available right now.'); return; }
+    const wk = M.week || {};
+    const n50 = (M.broad || []).find((r) => r.name === 'Nifty 50') || {};
+    $('#ov-week').textContent = `Week to date · ${F.dayShort(wk.start)} – ${F.day(wk.end)} · ${(wk.trading_days || []).length} session${(wk.trading_days || []).length === 1 ? '' : 's'}`;
+    $('#ov-nifty').textContent = F.inr(n50.close);
+    const chg = $('#ov-nifty-chg'); chg.textContent = F.pct(n50.week_pct, 2); chg.className = 'chg ' + signCls(n50.week_pct);
+
+    // summary sentence built from the numbers
+    const sum = $('#ov-summary'); sum.replaceChildren();
+    const find = (n) => (M.broad || []).find((r) => r.name === n);
+    const sc = find('Nifty Smallcap 250') || find('Smallcap 250'), mc = find('Nifty Midcap 150') || find('Midcap 150');
+    const add = (t) => sum.append(t); const strong = (t, cls) => { const s = el('strong', cls || '', t); sum.append(s); };
+    if (sc && mc) { add('Midcaps '); strong(F.pct(mc.week_pct), signCls(mc.week_pct)); add(' and smallcaps '); strong(F.pct(sc.week_pct), signCls(sc.week_pct)); add(`, against ${F.pct(n50.week_pct)} for the Nifty 50. `); }
+    if (ok(M.indices_up)) { strong(`${M.indices_up} of ${M.indices_total}`); add(' NSE indices are up for the week. '); }
+    const secs = (M.sectors || []).filter((s) => ok(s.week_pct));
+    if (secs.length) { const b = secs[0], w = secs[secs.length - 1]; add('Best sector: '); strong(`${b.name.replace(/^Nifty /, '')} ${F.pct(b.week_pct)}`, 'up'); add('; weakest: '); strong(`${w.name.replace(/^Nifty /, '')} ${F.pct(w.week_pct)}`, 'down'); add('.'); }
+
+    // pulse line: Nifty 50, last 6 months
+    chart($('#ov-pulse'), (node, w) => {
+      const H = node.clientHeight || 190; const ih = D.indexhist; if (!ih || !ih.series['Nifty 50']) return;
+      const n = 126, dates = ih.dates.slice(-n).map(parseDay), v = ih.series['Nifty 50'].slice(-n);
+      const svg = svgFor(node, w, 190, 'Nifty 50, last six months');
+      const vals = v.filter(ok); const y = d3.scaleLinear().domain(d3.extent(vals)).range([158, 16]);
+      const lastTxt = d3.format(',.0f')(vals[vals.length - 1]);
+      const x = d3.scaleUtc().domain(d3.extent(dates)).range([6, w - 16 - measure(svg, [lastTxt]) - 12]);
+      const line = d3.line().defined(ok).x((d, i) => x(dates[i])).y((d) => y(d));
+      const defs = svg.append('defs'); const gid = 'pg' + Math.random().toString(36).slice(2, 7);
+      const grad = defs.append('linearGradient').attr('id', gid).attr('x1', 0).attr('x2', 0).attr('y1', 0).attr('y2', 1);
+      grad.append('stop').attr('offset', '0%').style('stop-color', 'var(--accent)').style('stop-opacity', 0.22);
+      grad.append('stop').attr('offset', '100%').style('stop-color', 'var(--accent)').style('stop-opacity', 0);
+      const area = d3.area().defined(ok).x((d, i) => x(dates[i])).y0(166).y1((d) => y(d));
+      svg.append('path').attr('d', area(v)).style('fill', `url(#${gid})`);
+      const p = svg.append('path').attr('d', line(v)).style('fill', 'none').style('stroke', 'var(--accent)').style('stroke-width', 2.4).style('stroke-linejoin', 'round');
+      if (!reduceMotion && !node.dataset.animated) {
+        const L = p.node().getTotalLength(); node.dataset.animated = '1';
+        p.attr('stroke-dasharray', `${L} ${L}`).attr('stroke-dashoffset', L).transition().duration(1400).ease(d3.easeCubicOut).attr('stroke-dashoffset', 0).on('end', () => p.attr('stroke-dasharray', null));
+      }
+      let li = v.length - 1; while (li > 0 && !ok(v[li])) li--;
+      svg.append('circle').attr('cx', x(dates[li])).attr('cy', y(v[li])).attr('r', 4.5).style('fill', 'var(--accent)').style('stroke', 'var(--surface)').style('stroke-width', 2);
+      svg.append('text').attr('x', x(dates[li]) + 10).attr('y', y(v[li])).attr('dy', '0.32em').style('font-family', 'var(--f-mono)').style('fill', 'var(--ink)').text(d3.format(',.0f')(v[li]));
+      svg.append('text').attr('x', 6).attr('y', 188).text(`Nifty 50 · ${d3.utcFormat('%b %Y')(dates[0])} – ${d3.utcFormat('%b %Y')(dates[li])}`);
+      const xs = dates.map(Number);
+      const dot = svg.append('circle').attr('r', 4).style('fill', 'var(--ink)').attr('opacity', 0);
+      svg.append('rect').attr('width', w).attr('height', 170).style('fill', 'transparent')
+        .on('pointermove', (ev) => { const i = d3.bisectCenter(xs, +x.invert(d3.pointer(ev)[0])); if (!ok(v[i])) return; dot.attr('cx', x(dates[i])).attr('cy', y(v[i])).attr('opacity', 1); tipShow(ev, d3.utcFormat('%-d %b %Y')(dates[i]), [['Nifty 50', F.inr(v[i])]]); })
+        .on('pointerleave', () => { dot.attr('opacity', 0); tipHide(); });
+    });
+
+    // KPIs
+    const sb = M.stock_breadth_1d || {}, vix = M.vix || {}, fii = (M.fii_oi || {}).FII || {};
+    const hh = (D.highs && D.highs.history) || []; const hl = hh[hh.length - 1], hp = hh[hh.length - 2];
+    const dl = D.deals || {}; const dv = d3.sum(dl.rows || [], (r) => r.value_cr);
+    const mm = mcxSummary();
+    kpis($('#ov-kpis'), [
+      { k: 'Stocks advancing, latest session', v: ok(sb.up_pct) ? sb.up_pct.toFixed(0) + '%' : '—', cls: sb.up_pct >= 50 ? 'up' : 'down', s: ok(sb.up) ? `${F.int(sb.up)} up · ${F.int(sb.down)} down` : '', href: '#markets' },
+      { k: 'India VIX', v: F.plain(vix.level, 2), s: vix.range ? `Higher than ${Math.round(vix.range.percentile)}% of the past year` : '', href: '#fno' },
+      { k: 'FII index futures, long share', v: ok(fii.end && fii.end.long_pct) ? fii.end.long_pct.toFixed(1) + '%' : '—', s: fii.prev ? `${fii.prev.long_pct.toFixed(1)}% a week earlier` : '', href: '#fno' },
+      { k: 'Stocks near all-time highs', v: hl ? F.int(hl.near_ath) : '—', s: hl && hp ? `${hl.near_ath - hp.near_ath >= 0 ? '+' : '−'}${Math.abs(hl.near_ath - hp.near_ath)} vs previous scan` : '', href: '#highs' },
+      { k: `Bulk + block deals, ${F.dayShort(dl.date)}`, v: ok(dv) ? '₹' + F.int(dv) + ' cr' : '—', s: `${(dl.rows || []).length} trades`, href: '#deals' },
+      { k: mm ? `MCX turnover, ${F.month(mm.month)}` : 'MCX turnover', v: mm ? '₹' + F.lakh(mm.total, 1) + ' L cr' : '—', s: mm && ok(mm.mom) ? `${F.pct(mm.mom)} vs previous month` : '', href: '#mcx' },
+    ]);
+
+    // broad table
+    makeTable($('#ov-broad'), [
+      { key: 'name', label: 'Index' },
+      { key: 'close', label: 'Close', num: true, fmt: (v) => F.inr(v) },
+      { key: 'week_pct', label: 'Week', num: true, fmt: (v) => signed(v) },
+      { key: 'pe', label: 'P/E', num: true, fmt: (v) => F.plain(v, 1) },
+      { key: 'pb', label: 'P/B', num: true, fmt: (v) => F.plain(v, 2) },
+    ]).set(M.broad || []);
+
+    // valuation gauges
+    const gz = $('#ov-gauges'); gz.replaceChildren();
+    Object.entries(M.valuation || {}).forEach(([name, v]) => {
+      if (!v || !ok(v.current)) return;
+      const pos = (x) => Math.max(0, Math.min(100, ((x - v.min) / (v.max - v.min || 1)) * 100));
+      const g = el('div', 'gauge');
+      const top = el('div', 'gauge-top'); top.append(el('strong', '', name), el('span', 'num', `P/E ${F.plain(v.current, 1)}`));
+      const tr = el('div', 'gauge-track'); const md = el('span', 'gauge-med'); md.style.left = pos(v.median) + '%'; const cu = el('span', 'gauge-cur'); cu.style.left = pos(v.current) + '%';
+      tr.append(md, cu);
+      const sc2 = el('div', 'gauge-scale'); sc2.append(el('span', '', F.plain(v.min, 1)), el('span', '', 'median ' + F.plain(v.median, 1)), el('span', '', F.plain(v.max, 1)));
+      const p = Math.round(v.percentile);
+      g.append(top, tr, sc2, el('p', 'note', p < 50 ? `Cheaper than on ${100 - p}% of days in the last 5 years.` : `More expensive than on ${p}% of days in the last 5 years.`));
+      gz.append(g);
+    });
+
+    // sector heatmap
+    const heat = $('#ov-heat'); heat.replaceChildren();
+    $('#ov-sector-note').textContent = `${secs.length} sectoral and thematic indices, week to date`;
+    const lim = Math.max(2, d3.max(secs, (s) => Math.abs(s.week_pct)) || 2);
+    secs.forEach((s) => {
+      const t = el('div'); const k = Math.min(1, Math.abs(s.week_pct) / lim);
+      t.style.background = `color-mix(in srgb, ${s.week_pct >= 0 ? 'var(--up)' : 'var(--down)'} ${Math.round(8 + 52 * k)}%, var(--surface))`;
+      t.append(el('span', 'hn', s.name.replace(/^Nifty /i, '')), el('span', 'hv', F.pct(s.week_pct)));
+      t.addEventListener('pointermove', (ev) => tipShow(ev, s.name, [['Close', F.inr(s.close)], ['Week', F.pct(s.week_pct, 2)], ['P/E', F.plain(s.pe, 1)], ['P/B', F.plain(s.pb, 2)]]));
+      t.addEventListener('pointerleave', tipHide);
+      heat.append(t);
+    });
+
+    // breadth
+    chart($('#ov-breadth'), (node, w) => {
+      const days = (M.breadth && M.breadth.daily) || [];
+      groupBars(node, w, {
+        height: 200, label: 'Advancing and declining stocks each session', cats: days, catLabel: (d) => d3.utcFormat('%a %-d')(parseDay(d.date)),
+        groups: [{ key: 'adv', label: 'Advancing', color: 'var(--up)' }, { key: 'dec', label: 'Declining', color: 'var(--down)' }],
+        value: (d, g) => d[g.key], valFmt: F.int, yFmt: (v) => F.int(v), showValues: true, tipTitle: (d) => F.day(d.date),
+      });
+    });
+
+    // movers
+    const ml = (list, ul) => { ul.replaceChildren(...(list || []).slice(0, 8).map((r) => { const li = el('li'); const nm = el('span', 'nm', r.name || r.symbol); nm.append(el('small', '', r.symbol)); li.append(nm, signed(r.week_pct)); li.title = `${r.name} · close ₹${F.inr(r.close)} · mcap ₹${F.int(r.mcap_cr)} cr`; return li; })); };
+    ml((M.movers || {}).gainers, $('#ov-gainers')); ml((M.movers || {}).losers, $('#ov-losers'));
+
+    // block deals teaser
+    makeTable($('#ov-blocks'), [
+      { key: 'name', label: 'Company', get: (r) => r.name || r.symbol },
+      { key: 'client', label: 'Client', wrap: true },
+      { key: 'side', label: 'Side', fmt: (v) => { const s = String(v || '').toLowerCase(); return el('span', s === 'buy' ? 'up' : 'down', s === 'buy' ? 'Buy' : 'Sell'); } },
+      { key: 'value_cr', label: '₹ cr', num: true, fmt: (v) => F.inr(v, 1) },
+    ], { sort: { key: 'value_cr', dir: -1 }, limit: () => 8, empty: 'No block deals this week.' }).set((((D.deals || {}).week || {}).block || {}).top || []);
+  }
+
+  // ---------------------------------------------------------------- Indices
+  function renderMarkets() {
+    const ih = D.indexhist; const R = D.rotation;
+    if (ih && ih.dates && ih.dates.length) {
+      const names = Object.keys(ih.series);
+      const on = new Set(['Nifty 50', 'Midcap 150', 'Smallcap 250', 'Bank', 'Gold'].filter((n) => names.includes(n)));
+      const box = $('#mk-series');
+      const paintChips = () => {
+        const sel = names.filter((n) => on.has(n));
+        $$('.chip', box).forEach((c) => { const i = sel.indexOf(c.dataset.n); c.setAttribute('aria-pressed', i >= 0 ? 'true' : 'false'); c.querySelector('i').style.background = i >= 0 ? PALETTE[i % PALETTE.length] : 'var(--faint)'; });
+      };
+      box.replaceChildren(...names.map((n) => { const b = el('button', 'chip'); b.type = 'button'; b.dataset.n = n; b.append(el('i'), n); b.addEventListener('click', () => { if (on.has(n)) { if (on.size > 1) on.delete(n); } else on.add(n); paintChips(); redraw($('#mk-chart')); }); return b; }));
+      paintChips();
+      const range = seg('mk-range', () => redraw($('#mk-chart')));
+      chart($('#mk-chart'), (node, w) => {
+        const n = Number(range()); const dates = ih.dates.slice(-n).map(parseDay);
+        const sel = names.filter((k) => on.has(k));
+        const series = sel.map((k, i) => {
+          const raw = ih.series[k].slice(-n); const base = raw.find(ok);
+          return { name: k, color: PALETTE[i % PALETTE.length], v: raw.map((v) => (ok(v) && base ? (v / base) * 100 : null)) };
+        });
+        lineChart(node, w, { x: dates, series, height: 340, ref: 100, yFmt: d3.format(',.0f'), tipFmt: (v) => F.plain(v, 1), label: 'Selected indices rebased to 100' });
+      });
+    } else errMsg($('#mk-chart'), 'Index history is not available right now.');
+
+    if (R && R.returns && R.returns.length) {
+      const mode = seg('mk-mode', () => paint());
+      const grp = $('#mk-group');
+      const per = ['1W', '1M', '3M', '6M', '1Y', 'YTD'];
+      const groupName = { bench: 'Benchmark', sector: 'Sector', factor: 'Factor', asset: 'Asset' };
+      let t = null;
+      const paint = () => {
+        const m = mode();
+        t = makeTable($('#mk-returns'), [
+          { key: 'name', label: 'Name' },
+          { key: 'group', label: 'Group', fmt: (v) => groupName[v] || v || '—' },
+          { key: 'last', label: 'Last', num: true, fmt: (v) => F.inr(v) },
+          ...per.map((p) => ({ key: m + p, label: m === 'x' ? `${p} vs N50` : p, num: true, fmt: (v) => signed(v) })),
+        ], { sort: { key: m + '1M', dir: -1 } });
+        t.set(R.returns.filter((r) => !grp.value || r.group === grp.value));
+      };
+      grp.addEventListener('change', paint); paint();
+      $('#mk-ret-note').textContent = R.asof ? `Daily closes, ${R.asof.replace(/^.*to /, 'to ')}` : '';
+    } else errMsg($('#mk-returns'), 'Returns are not available right now.');
+
+    const ratios = D.ratios || [];
+    const pairs = [...new Set(ratios.map((r) => r.pair))];
+    const sel = $('#mk-ratio');
+    sel.replaceChildren(...pairs.map((p) => new Option(p, p)));
+    sel.addEventListener('change', () => redraw($('#mk-ratio-chart')));
+    chart($('#mk-ratio-chart'), (node, w) => {
+      const rows = ratios.filter((r) => r.pair === sel.value);
+      if (!rows.length) { node.replaceChildren(el('p', 'empty', 'No ratio data.')); return; }
+      lineChart(node, w, { x: rows.map((r) => parseDay(r.date)), series: [{ name: sel.value, color: 'var(--s1)', v: rows.map((r) => r.value), width: 2 }], height: 280, ref: 100, yFmt: d3.format(',.0f'), tipFmt: (v) => F.plain(v, 1), label: 'Ratio of two indices, rebased to 100' });
+    });
+  }
+
+  // ---------------------------------------------------------------- Rotation
+  const QCOL = { Leading: 'var(--up)', Improving: 'var(--s1)', Weakening: 'var(--warn)', Lagging: 'var(--down)' };
+  function renderRotation() {
+    const R = D.rotation;
+    if (!R || !R.tails || !R.tails.length) { errMsg($('#rt-chart'), 'Rotation data is not available right now.'); return; }
+    const rowsBy = new Map((R.rows || []).map((r) => [r.name, r]));
+    const group = seg('rt-group', () => redraw($('#rt-chart')));
+    $('#rt-tail').addEventListener('change', () => redraw($('#rt-chart')));
+    const last = R.tails[R.tails.length - 1];
+    $('#rt-asof').textContent = `Weekly data to ${F.day(last.date)}, against the Nifty 500. Hover a dot for details.`;
+    const byName = d3.group(R.tails, (t) => t.name);
+
+    chart($('#rt-chart'), (node, w) => {
+      const g0 = group(), tailN = Number($('#rt-tail').value);
+      const names = [...byName.keys()].filter((n) => n !== 'Nifty 500' && (!g0 || byName.get(n)[0].group === g0));
+      const series = names.map((n) => ({ name: n, pts: byName.get(n).slice(-tailN) }));
+      const H = Math.max(380, Math.min(560, w * 0.7));
+      const svg = svgFor(node, w, H, 'Relative rotation graph');
+      const pts = series.flatMap((s) => s.pts);
+      if (!pts.length) { node.replaceChildren(el('p', 'empty', 'No series in this group.')); return; }
+      const dx = Math.max(1.5, d3.max(pts, (p) => Math.abs(p.rs_ratio - 100)) * 1.15);
+      const dy = Math.max(1, d3.max(pts, (p) => Math.abs(p.rs_mom - 100)) * 1.2);
+      const m = { l: 40, r: 16, t: 12, b: 34 };
+      const x = d3.scaleLinear().domain([100 - dx, 100 + dx]).range([m.l, w - m.r]);
+      const y = d3.scaleLinear().domain([100 - dy, 100 + dy]).range([H - m.b, m.t]);
+      const quads = [['Improving', 100 - dx, 100 + dy], ['Leading', 100, 100 + dy], ['Lagging', 100 - dx, 100], ['Weakening', 100, 100]];
+      quads.forEach(([q, qx, qy]) => {
+        svg.append('rect').attr('x', x(qx)).attr('y', y(qy)).attr('width', x(qx + dx) - x(qx)).attr('height', y(qy - dy) - y(qy)).style('fill', QCOL[q]).style('fill-opacity', 0.06);
+        const left = qx < 100, topq = qy > 100;
+        svg.append('text').attr('x', left ? x(qx) + 8 : x(qx + dx) - 8).attr('y', topq ? y(qy) + 16 : y(qy - dy) - 8).attr('text-anchor', left ? 'start' : 'end')
+          .style('fill', QCOL[q]).style('font-weight', 600).style('font-size', '12px').text(q.toUpperCase());
+      });
+      svg.append('line').attr('x1', x(100)).attr('x2', x(100)).attr('y1', m.t).attr('y2', H - m.b).style('stroke', 'var(--faint)');
+      svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(100)).attr('y2', y(100)).style('stroke', 'var(--faint)');
+      svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - m.b})`).call(d3.axisBottom(x).ticks(Math.max(3, Math.floor(w / 110))).tickSizeOuter(0));
+      svg.append('g').attr('class', 'axis').attr('transform', `translate(${m.l},0)`).call(d3.axisLeft(y).ticks(6).tickSizeOuter(0));
+      svg.append('text').attr('x', w - m.r).attr('y', H - 4).attr('text-anchor', 'end').text('RS-ratio (relative strength) →');
+      svg.append('text').attr('x', m.l + 8).attr('y', m.t + 32).text('↑ RS-momentum');
+      const line = d3.line().x((p) => x(p.rs_ratio)).y((p) => y(p.rs_mom)).curve(d3.curveCatmullRom.alpha(0.5));
+      const placed = [];
+      series.forEach((s) => {
+        const head = s.pts[s.pts.length - 1]; const col = QCOL[head.quadrant] || 'var(--s1)';
+        if (s.pts.length > 1) {
+          svg.append('path').attr('d', line(s.pts)).style('fill', 'none').style('stroke', col).style('stroke-width', 1.5).style('stroke-opacity', 0.45);
+          svg.append('g').selectAll('circle').data(s.pts.slice(0, -1)).join('circle').attr('cx', (p) => x(p.rs_ratio)).attr('cy', (p) => y(p.rs_mom)).attr('r', 2).style('fill', col).style('fill-opacity', 0.45);
+        }
+        const hx = x(head.rs_ratio), hy = y(head.rs_mom);
+        // label placement: try right, left, above, below; skip if all collide
+        const tw = s.name.length * 6.4 + 4, th = 13;
+        const cands = [[hx + 8, hy - th / 2, 'start'], [hx - 8 - tw, hy - th / 2, 'end'], [hx - tw / 2, hy - 8 - th, 'middle'], [hx - tw / 2, hy + 8, 'middle']];
+        const fit = cands.find(([bx, by]) => bx >= m.l && bx + tw <= w - m.r && by >= m.t && by + th <= H - m.b && !placed.some((b) => bx < b[0] + b[2] && bx + tw > b[0] && by < b[1] + b[3] && by + th > b[1]));
+        if (fit) {
+          placed.push([fit[0], fit[1], tw, th]);
+          const tx = fit[2] === 'start' ? fit[0] : fit[2] === 'end' ? fit[0] + tw : fit[0] + tw / 2;
+          svg.append('text').attr('x', tx).attr('y', fit[1] + th / 2).attr('dy', '0.32em').attr('text-anchor', fit[2]).style('fill', 'var(--ink)').style('font-size', '11.5px').text(s.name);
+        }
+        svg.append('circle').attr('class', 'hit').attr('cx', hx).attr('cy', hy).attr('r', 6).style('fill', col).style('stroke', 'var(--surface)').style('stroke-width', 2)
+          .on('pointermove', (ev) => {
+            const r = rowsBy.get(s.name) || {};
+            tipShow(ev, s.name, [['Quadrant', head.quadrant], ['Last week', r.prev_quadrant || '—'], ['RS-ratio', F.plain(head.rs_ratio, 2)], ['RS-momentum', F.plain(head.rs_mom, 2)], ['vs Nifty 50, 1W', F.pct(r.x1W)], ['vs Nifty 50, 1M', F.pct(r.x1M)], ['vs Nifty 50, 3M', F.pct(r.x3M)]]);
+          }).on('pointerleave', tipHide);
+      });
+    });
+
+    const qs = $('#rt-quads'); qs.replaceChildren();
+    [['Leading', R.leading], ['Improving', R.improving], ['Weakening', R.weakening], ['Lagging', R.lagging]].forEach(([q, list]) => {
+      const c = el('div', 'quad'); const h = el('h3', 'q-' + q); h.append(el('span', '', q), el('span', 'num', String((list || []).length)));
+      const tags = el('div', 'tags'); (list || []).forEach((n) => tags.append(el('span', 'tag', n)));
+      if (!(list || []).length) tags.append(el('span', 'muted', 'None'));
+      c.append(h, tags); qs.append(c);
+    });
+    const ch = $('#rt-changed'); ch.replaceChildren(...(R.changed || []).map((c) => { const li = el('li'); const a = el('span', 'nm', c.name); const b = el('span'); b.append(el('span', 'q-' + c.frm, c.frm), ' → ', el('span', 'q-' + c.to, c.to)); li.append(a, b); return li; }));
+    if (!(R.changed || []).length) ch.append(el('li', 'muted', 'No quadrant changes this week.'));
+    const rs = $('#rt-rising'); rs.replaceChildren(...(R.rising || []).map((r) => { const li = el('li'); li.append(el('span', 'nm', r.name), el('span', 'num up', '+' + F.plain(r.mom_change_4w, 2))); return li; }));
+
+    makeTable($('#rt-table'), [
+      { key: 'name', label: 'Name' },
+      { key: 'group', label: 'Group' },
+      { key: 'quadrant', label: 'Quadrant', fmt: (v) => el('span', 'pill q-' + v, v || '—') },
+      { key: 'prev_quadrant', label: 'Last week', fmt: (v) => el('span', 'q-' + v, v || '—') },
+      { key: 'rs_ratio', label: 'RS-ratio', num: true, fmt: (v) => F.plain(v, 2) },
+      { key: 'rs_mom', label: 'RS-mom', num: true, fmt: (v) => F.plain(v, 2) },
+      { key: 'mom_change_4w', label: 'Mom Δ 4W', num: true, fmt: (v) => signed(v, (x) => (x > 0 ? '+' : '') + F.plain(x, 2)) },
+      { key: 'x1W', label: 'vs N50 1W', num: true, fmt: (v) => signed(v) },
+      { key: 'x1M', label: '1M', num: true, fmt: (v) => signed(v) },
+      { key: 'x3M', label: '3M', num: true, fmt: (v) => signed(v) },
+    ], { sort: { key: 'rs_ratio', dir: -1 } }).set(R.rows || []);
+  }
+
+  // ---------------------------------------------------------------- Highs
+  function renderHighs() {
+    const H = D.highs;
+    if (!H || !H.rows) { errMsg($('#hi-table'), 'Highs data is not available right now.'); return; }
+    const hist = H.history || []; const l = hist[hist.length - 1] || {}, p = hist[hist.length - 2];
+    const diff = (a, b) => (ok(a) && ok(b) ? `${a - b >= 0 ? '+' : '−'}${Math.abs(a - b)} vs previous scan` : '');
+    kpis($('#hi-kpis'), [
+      { k: 'Near all-time high', v: F.int(l.near_ath), s: p ? diff(l.near_ath, p.near_ath) : '' },
+      { k: 'Closed at a new all-time high', v: F.int(l.new_ath), cls: 'up', s: `on ${F.dayShort(l.date)}` },
+      { k: 'Near 52-week high', v: F.int(l.near_52w), s: p ? diff(l.near_52w, p.near_52w) : '' },
+      { k: 'New to the ATH list this week', v: F.int(((D.market || {}).highs || {}).new_count), s: 'not on the list last week' },
+    ]);
+    chart($('#hi-hist'), (node, w) => groupBars(node, w, {
+      height: 230, label: 'Number of stocks near all-time and 52-week highs by day', cats: hist, catLabel: (d) => d3.utcFormat('%-d %b')(parseDay(d.date)),
+      groups: [{ key: 'near_ath', label: 'Near all-time high', color: 'var(--s1)' }, { key: 'near_52w', label: 'Near 52-week high', color: 'var(--s2)' }],
+      value: (d, g) => d[g.key], valFmt: F.int, tipTitle: (d) => F.day(d.date),
+    }));
+    const nl = ((D.market || {}).highs || {}).new_list || [];
+    const box = $('#hi-new'); box.replaceChildren(...nl.map((r) => { const t = el('span', 'tag', r.symbol); t.title = `${r.name} · ₹${F.int(+r.mcap_cr)} cr · ${F.pct(+r.pct_from_ath)} from ATH`; return t; }));
+    $('#hi-new-note').textContent = nl.length ? `${nl.length} shown, largest first` : '';
+    $('#hi-new-card').hidden = !nl.length;
+    $('#hi-asof').textContent = `Scan of ${F.day(H.asof)}`;
+
+    const list = seg('hi-list', () => paint());
+    const t = makeTable($('#hi-table'), [
+      { key: 'symbol', label: 'Symbol' },
+      { key: 'name', label: 'Company', wrap: true },
+      { key: 'close', label: 'Close', num: true, fmt: (v) => F.inr(v) },
+      { key: 'mcap_cr', label: 'Mcap ₹ cr', num: true, fmt: (v) => F.int(v) },
+      { key: 'pct_from_high', label: 'vs high', num: true, fmt: (v) => signed(v, (x) => F.pct(x, 2)) },
+      { key: 'high_date', label: 'Previous high on', fmt: (v) => F.day(v) },
+    ], { sort: { key: 'pct_from_high', dir: -1 }, empty: 'No stocks match these filters.' });
+    const paint = () => {
+      const L = list(), min = Number($('#hi-mcap').value), q = $('#hi-q').value.trim().toLowerCase(), nw = $('#hi-newonly').checked;
+      const all = H.rows.filter((r) => r.list === L);
+      const rows = all.filter((r) => (r.mcap_cr || 0) >= min && (!nw || r.pct_from_high > 0) && (!q || r.symbol.toLowerCase().includes(q) || String(r.name).toLowerCase().includes(q)));
+      $('#hi-count').textContent = `${F.int(rows.length)} of ${F.int(all.length)}`;
+      t.set(rows);
+    };
+    ['hi-mcap', 'hi-newonly'].forEach((id) => $('#' + id).addEventListener('change', paint));
+    $('#hi-q').addEventListener('input', paint);
+    paint();
+  }
+
+  // ---------------------------------------------------------------- Deals
+  function renderDeals() {
+    const DL = D.deals;
+    if (!DL || !DL.rows) { errMsg($('#dl-table'), 'Deals data is not available right now.'); return; }
+    const rows = DL.rows.map((r, i) => ({ ...r, id: i }));
+    const total = d3.sum(rows, (r) => r.value_cr); const big = d3.greatest(rows, (r) => r.value_cr);
+    kpis($('#dl-kpis'), [
+      { k: `Total value, ${F.dayShort(DL.date)}`, v: '₹' + F.int(total) + ' cr', s: `${rows.length} trades` },
+      { k: 'Block deals', v: F.int(rows.filter((r) => r.kind === 'block').length), s: '₹' + F.int(d3.sum(rows.filter((r) => r.kind === 'block'), (r) => r.value_cr)) + ' cr' },
+      { k: 'Bulk deals', v: F.int(rows.filter((r) => r.kind === 'bulk').length), s: '₹' + F.int(d3.sum(rows.filter((r) => r.kind === 'bulk'), (r) => r.value_cr)) + ' cr' },
+      { k: 'Largest single trade', v: big ? '₹' + F.int(big.value_cr) + ' cr' : '—', s: big ? `${big.symbol} · ${big.side}` : '' },
+    ]);
+    $('#dl-date').textContent = `Trades reported on ${F.day(DL.date)}`;
+    const net = [...d3.rollup(rows, (v) => ({ buy: d3.sum(v.filter((r) => r.side === 'Buy'), (r) => r.value_cr), sell: d3.sum(v.filter((r) => r.side !== 'Buy'), (r) => r.value_cr), n: v.length, name: v[0].name }), (r) => r.symbol)]
+      .map(([symbol, o]) => ({ symbol, ...o, net: o.buy - o.sell })).sort((a, b) => Math.abs(b.net) - Math.abs(a.net)).slice(0, 12);
+    $('#dl-net-note').textContent = `Top 12 by size of net value, ${F.day(DL.date)}, ₹ crore`;
+    const kind = seg('dl-kind', () => paint()), side = seg('dl-side', () => paint());
+    const q = $('#dl-q');
+    chart($('#dl-net'), (node, w) => divBars(node, w, net, {
+      label: 'Net bulk and block deal value by stock', name: (d) => d.symbol, key: (d) => d.symbol, value: (d) => d.net,
+      fmt: (v) => (v > 0 ? '+' : '−') + F.int(Math.abs(v)), selected: net.some((d) => d.symbol === q.value.trim().toUpperCase()) ? q.value.trim().toUpperCase() : null,
+      tipTitle: (d) => d.name || d.symbol, tipRows: (d) => [['Bought', '₹' + F.inr(d.buy, 1) + ' cr'], ['Sold', '₹' + F.inr(d.sell, 1) + ' cr'], ['Net', '₹' + F.inr(d.net, 1) + ' cr'], ['Trades', String(d.n)]],
+      onClick: (d) => { q.value = q.value.trim().toUpperCase() === d.symbol ? '' : d.symbol; paint(); },
+    }));
+    const t = makeTable($('#dl-table'), [
+      { key: 'kind', label: 'Type', fmt: (v) => (v === 'block' ? 'Block' : 'Bulk') },
+      { key: 'symbol', label: 'Symbol', fmt: (v) => { const b = el('button', 'linkish', v); b.type = 'button'; b.addEventListener('click', () => { q.value = q.value.trim().toUpperCase() === v ? '' : v; paint(); }); return b; } },
+      { key: 'name', label: 'Company', wrap: true },
+      { key: 'client', label: 'Client', wrap: true },
+      { key: 'side', label: 'Side', fmt: (v) => el('span', v === 'Buy' ? 'up' : 'down', v) },
+      { key: 'qty', label: 'Quantity', num: true, fmt: (v) => F.int(v) },
+      { key: 'price', label: 'Price ₹', num: true, fmt: (v) => F.inr(v) },
+      { key: 'value_cr', label: 'Value ₹ cr', num: true, fmt: (v) => F.inr(v) },
+    ], { sort: { key: 'value_cr', dir: -1 }, empty: 'No trades match these filters.' });
+    const paint = () => {
+      const s = q.value.trim().toLowerCase(), k = kind(), sd = side();
+      const f = rows.filter((r) => (!k || r.kind === k) && (!sd || r.side === sd) && (!s || [r.symbol, r.name, r.client].some((x) => String(x || '').toLowerCase().includes(s))));
+      $('#dl-count').textContent = `${F.int(f.length)} trades · ₹${F.int(d3.sum(f, (r) => r.value_cr))} cr`;
+      t.set(f); redraw($('#dl-net'));
+    };
+    q.addEventListener('input', paint); paint();
+    const wk = DL.week || {};
+    const wcols = () => [
+      { key: 'name', label: 'Company', get: (r) => r.name || r.symbol, wrap: true },
+      { key: 'client', label: 'Client', wrap: true },
+      { key: 'side', label: 'Side', fmt: (v) => { const s = String(v || '').toLowerCase(); return el('span', s === 'buy' ? 'up' : 'down', s === 'buy' ? 'Buy' : 'Sell'); } },
+      { key: 'value_cr', label: '₹ cr', num: true, fmt: (v) => F.inr(v, 1) },
+    ];
+    makeTable($('#dl-wk-block'), wcols(), { sort: { key: 'value_cr', dir: -1 }, limit: () => 15, empty: 'No block deals this week.' }).set((wk.block || {}).top || []);
+    makeTable($('#dl-wk-bulk'), wcols(), { sort: { key: 'value_cr', dir: -1 }, limit: () => 15, empty: 'No bulk deals this week.' }).set((wk.bulk || {}).top || []);
+  }
+
+  // ---------------------------------------------------------------- F&O
+  function renderFno() {
+    const M = D.market || {}; const oi = M.fii_oi; const vix = M.vix || {};
+    if (!oi) { errMsg($('#fo-long'), 'Participant data is not available right now.'); }
+    else {
+      const parts = ['FII', 'DII', 'Client', 'Pro'].filter((k) => oi[k] && oi[k].end);
+      const label = { FII: 'FIIs', DII: 'DIIs', Client: 'Retail & clients', Pro: 'Proprietary' };
+      const f = oi.FII || {};
+      kpis($('#fo-kpis'), [
+        { k: 'FII long share', v: f.end ? f.end.long_pct.toFixed(1) + '%' : '—', cls: f.end && f.end.long_pct < 50 ? 'down' : 'up', s: f.prev ? `${F.pct(f.end.long_pct - f.prev.long_pct)} pts vs ${F.dayShort(f.prev.date)}` : '' },
+        { k: 'FII net index futures', v: f.end ? F.int(f.end.net) : '—', cls: signCls(f.end && f.end.net), s: 'contracts' },
+        { k: 'Client long share', v: oi.Client ? oi.Client.end.long_pct.toFixed(1) + '%' : '—', s: oi.Client && oi.Client.prev ? `${oi.Client.prev.long_pct.toFixed(1)}% a week earlier` : '' },
+        { k: 'India VIX', v: F.plain(vix.level, 2), s: ok(vix.change_1d_pct) ? `${F.pct(vix.change_1d_pct)} on the day` : '' },
+      ]);
+      $('#fo-dates').textContent = f.end ? `${F.dayShort(f.prev && f.prev.date)} vs ${F.day(f.end.date)}` : '';
+      chart($('#fo-long'), (node, w) => groupBars(node, w, {
+        height: 250, label: 'Long share of index futures by participant', cats: parts, catLabel: (k) => label[k],
+        groups: [{ key: 'prev', label: 'Previous week', color: 'var(--faint)' }, { key: 'end', label: 'Latest', color: 'var(--s1)' }],
+        value: (k, g) => (oi[k][g.key] ? oi[k][g.key].long_pct : null), yDomain: [0, 100], ref: 50, yFmt: (v) => v + '%', valFmt: (v) => F.plain(v, 1) + '%', showValues: true, tipTitle: (k) => label[k],
+      }));
+      makeTable($('#fo-table'), [
+        { key: 'who', label: 'Participant' },
+        { key: 'long', label: 'Long', num: true, fmt: F.int },
+        { key: 'short', label: 'Short', num: true, fmt: F.int },
+        { key: 'net', label: 'Net', num: true, fmt: (v) => signed(v, (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + F.int(Math.abs(x))) },
+        { key: 'chg', label: 'Net Δ wk', num: true, fmt: (v) => signed(v, (x) => (x > 0 ? '+' : x < 0 ? '−' : '') + F.int(Math.abs(x))) },
+      ], { sort: null }).set(parts.map((k) => ({ who: label[k], long: oi[k].end.index_fut_long, short: oi[k].end.index_fut_short, net: oi[k].end.net, chg: oi[k].prev ? oi[k].end.net - oi[k].prev.net : null })));
+    }
+    const vz = $('#fo-vix'); vz.replaceChildren();
+    if (vix.range && ok(vix.level)) {
+      const r = vix.range, pos = (x) => Math.max(0, Math.min(100, ((x - r.min) / (r.max - r.min || 1)) * 100));
+      const g = el('div', 'gauge');
+      const top = el('div', 'gauge-top'); top.append(el('strong', '', `India VIX ${F.plain(vix.level, 2)}`), el('span', 'muted', `past year, ${F.day(r.window_from)} – ${F.day(r.window_to)}`));
+      const tr = el('div', 'gauge-track'); const md = el('span', 'gauge-med'); md.style.left = pos(r.mean) + '%'; const cu = el('span', 'gauge-cur'); cu.style.left = pos(vix.level) + '%'; tr.append(md, cu);
+      const sc = el('div', 'gauge-scale'); sc.append(el('span', '', `low ${F.plain(r.min, 1)}`), el('span', '', `average ${F.plain(r.mean, 1)}`), el('span', '', `high ${F.plain(r.max, 1)}`));
+      const parts2 = [`Higher than on ${Math.round(r.percentile)}% of trading days in the past year.`];
+      if (vix.vs_1w_ago) parts2.push(`${F.pct(vix.vs_1w_ago.change_pct)} vs a week ago (${F.plain(vix.vs_1w_ago.base_level, 2)}).`);
+      if (vix.vs_1m_ago) parts2.push(`${F.pct(vix.vs_1m_ago.change_pct)} vs a month ago (${F.plain(vix.vs_1m_ago.base_level, 2)}).`);
+      g.append(top, tr, sc, el('p', 'note', parts2.join(' ')));
+      vz.append(g);
+    } else vz.append(el('p', 'empty', 'VIX data is not available right now.'));
+  }
+
+  // ---------------------------------------------------------------- MCX
+  const MCX_GROUPS = [{ key: 'bullion_turnover_cr', label: 'Bullion', color: 'var(--s2)' }, { key: 'energy_turnover_cr', label: 'Energy', color: 'var(--s1)' }, { key: 'base_metals_turnover_cr', label: 'Base metals', color: 'var(--s3)' }, { key: 'agri_turnover_cr', label: 'Agri', color: 'var(--s6)' }, { key: 'index_turnover_cr', label: 'Index', color: 'var(--s4)' }];
+  const MCX_PRODUCTS = [{ key: 'futures_turnover_cr', label: 'Futures', color: 'var(--s1)' }, { key: 'options_notional_cr', label: 'Options notional', color: 'var(--s2)' }];
+  function mcxSummary() {
+    const rows = ((D.mcx || {}).monthly || []).filter((r) => r.complete);
+    if (!rows.length) return null;
+    const l = rows[rows.length - 1], p = rows[rows.length - 2];
+    const [yy, mm] = l.month.split('-'); const ly = rows.find((r) => r.month === `${+yy - 1}-${mm}`);
+    return { month: l.month, total: l.total_turnover_cr, mom: p ? (l.total_turnover_cr / p.total_turnover_cr - 1) * 100 : null, yoy: ly ? (l.total_turnover_cr / ly.total_turnover_cr - 1) * 100 : null, opt: l.options_notional_cr / l.total_turnover_cr * 100, bull: l.bullion_turnover_cr / l.total_turnover_cr * 100, days: l.trading_days };
+  }
+  function renderMcx() {
+    const X = D.mcx;
+    if (!X || !X.monthly || !X.monthly.length) { errMsg($('#mx-chart'), 'MCX data is not available right now.'); return; }
+    const s = mcxSummary() || {};
+    kpis($('#mx-kpis'), [
+      { k: `Total turnover, ${F.month(s.month)}`, v: '₹' + F.lakh(s.total, 1) + ' L cr', s: `${s.days || '—'} trading days` },
+      { k: 'vs previous month', v: F.pct(s.mom), cls: signCls(s.mom), s: 'total turnover' },
+      { k: 'vs same month last year', v: F.pct(s.yoy), cls: signCls(s.yoy), s: 'total turnover' },
+      { k: 'Options share', v: F.plain(s.opt, 1) + '%', s: 'of total turnover' },
+      { k: 'Bullion share', v: F.plain(s.bull, 1) + '%', s: 'of total turnover' },
+    ]);
+    const rows = X.monthly.map((r) => { const o = { ...r }; [...MCX_GROUPS, ...MCX_PRODUCTS, { key: 'total_turnover_cr' }].forEach((k) => { o[k.key] = ok(r[k.key]) ? r[k.key] / 1e5 : 0; }); return o; });
+    const view = seg('mx-view', () => { legend(); redraw($('#mx-chart')); }); const range = seg('mx-range', () => redraw($('#mx-chart')));
+    const keys = () => (view() === 'group' ? MCX_GROUPS : MCX_PRODUCTS);
+    const legend = () => { $('#mx-legend').replaceChildren(...keys().map((k) => { const sp = el('span'); const i = el('i'); i.style.background = k.color; sp.append(i, k.label); return sp; })); };
+    legend();
+    chart($('#mx-chart'), (node, w) => {
+      const n = Number(range()); const r = n ? rows.slice(-(n + 1)) : rows;
+      stackBars(node, w, {
+        rows: r, keys: keys(), height: 320, label: 'Monthly MCX turnover in lakh crore', yFmt: d3.format(','),
+        xLabel: (m) => d3.utcFormat(r.length > 14 ? "%b '%y" : '%b')(parseMonth(m.month)), faded: (m) => !m.complete,
+        tipTitle: (m) => F.month(m.month) + (m.complete ? '' : ` (to date, ${m.trading_days} days)`),
+        tipRows: (m) => [...keys().filter((k) => m[k.key] > 0).map((k) => [k.label, F.inr(m[k.key], 2)]), ['Total', F.inr(m.total_turnover_cr, 2)]],
+      });
+    });
+    chart($('#mx-daily'), (node, w) => {
+      const d = (X.daily || []).map((r) => ({ ...r, futures_turnover_cr: (r.futures_turnover_cr || 0) / 1e5, options_notional_cr: (r.options_notional_cr || 0) / 1e5 }));
+      stackBars(node, w, {
+        rows: d, keys: MCX_PRODUCTS, height: 240, label: 'Daily MCX turnover', yFmt: d3.format(',.1f'),
+        xLabel: (r) => d3.utcFormat('%-d %b')(parseDay(r.date)), tipTitle: (r) => F.day(r.date),
+        tipRows: (r) => [['Futures', F.inr(r.futures_turnover_cr, 2)], ['Options notional', F.inr(r.options_notional_cr, 2)], ['Contracts', F.int(r.total_contracts)]],
+      });
+    });
+    makeTable($('#mx-table'), [
+      { key: 'month', label: 'Month', fmt: (v, r) => F.month(v) + (r.complete ? '' : ' (to date)') },
+      { key: 'trading_days', label: 'Days', num: true, fmt: F.int },
+      { key: 'total_turnover_cr', label: 'Total', num: true, fmt: F.int },
+      { key: 'futures_turnover_cr', label: 'Futures', num: true, fmt: F.int },
+      { key: 'options_notional_cr', label: 'Options notional', num: true, fmt: F.int },
+      { key: 'bullion_turnover_cr', label: 'Bullion', num: true, fmt: F.int },
+      { key: 'energy_turnover_cr', label: 'Energy', num: true, fmt: F.int },
+      { key: 'base_metals_turnover_cr', label: 'Base metals', num: true, fmt: F.int },
+      { key: 'total_contracts', label: 'Contracts', num: true, fmt: F.int },
+    ], { sort: { key: 'month', dir: -1 } }).set(X.monthly);
+  }
+
+  // ---------------------------------------------------------------- About / status
+  function renderAbout(meta) {
+    const a = meta.asof || {};
+    const names = { market: 'Indices, breadth, sectors, F&O', rotation: 'Sector rotation', indexhist: 'Index history', highs: 'Highs scan', deals: 'Bulk & block deals', mcx: 'MCX volumes' };
+    makeTable($('#ab-status'), [{ key: 'name', label: 'Dataset', sort: false }, { key: 'asof', label: 'Data as of', sort: false, fmt: (v) => F.day(v) }])
+      .set(Object.keys(names).map((k) => ({ name: names[k], asof: a[k] })));
+  }
+
+  // ---------------------------------------------------------------- boot
+  async function boot() {
+    route();
+    let meta;
+    try { meta = await getJSON('meta', Date.now()); }
+    catch (e) { $('#loading').replaceChildren(el('p', 'err', 'Could not load market data. Check your connection and reload the page.')); return; }
+    const gen = new Date(meta.generated);
+    const ageH = (Date.now() - gen) / 36e5;
+    $('#fresh-text').textContent = `Updated ${gen.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST`;
+    if (ageH > 80) $('#fresh-dot').classList.add('stale');
+    $('#foot-updated').textContent = `MarketPulse · data published ${gen.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST`;
+    const names = ['market', 'rotation', 'ratios', 'indexhist', 'highs', 'deals', 'mcx'];
+    const res = await Promise.allSettled(names.map((n) => getJSON(n, meta.generated)));
+    res.forEach((r, i) => { if (r.status === 'fulfilled') D[names[i]] = r.value; else console.warn(r.reason); });
+    $('#loading').hidden = true;
+    [renderOverview, renderMarkets, renderRotation, renderHighs, renderDeals, renderFno, renderMcx, () => renderAbout(meta)].forEach((fn) => {
+      try { fn(); } catch (e) { console.error(fn.name, e); }
+    });
+    route();
+  }
+  boot();
+})();
