@@ -33,6 +33,7 @@
     </div>
     <nav class="nav" aria-label="Sections">
       <a href="#overview">Overview</a>
+      <a href="#live">Live today</a>
       <a href="#markets">Indices</a>
       <a href="#rotation">Sector rotation</a>
       <a href="#highs">Highs</a>
@@ -49,6 +50,7 @@
 
   <!-- ================= OVERVIEW ================= -->
   <section class="page" data-page="overview" hidden>
+    <a class="livebar" id="ov-live" href="#live" hidden></a>
     <div class="hero">
       <div class="hero-text">
         <span class="eyebrow" id="ov-week"></span>
@@ -89,6 +91,50 @@
       <div class="card span2">
         <div class="card-head"><h2>Largest block deals this week</h2><a class="note" href="#deals">All bulk and block deals →</a></div>
         <div class="tbl-wrap short"><table id="ov-blocks"></table></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ================= LIVE ================= -->
+  <section class="page" data-page="live" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Live today</span>
+      <h1>Today's market, as it happens</h1>
+      <p class="lede">Refreshes every 5 minutes while NSE is open (9:15 am to 3:30 pm IST, Monday to Friday) and every hour after the close. Prices come from Yahoo Finance and run a few minutes behind the exchange.</p>
+      <div class="live-status" id="lv-status"></div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2 id="lv-title">Nifty 50 today</h2>
+        <div class="seg" id="lv-pick" role="group" aria-label="Index">
+          <button type="button" data-v="Nifty 50" aria-pressed="true">Nifty 50</button>
+          <button type="button" data-v="Nifty Bank" aria-pressed="false">Nifty Bank</button>
+          <button type="button" data-v="Sensex" aria-pressed="false">Sensex</button>
+        </div>
+      </div>
+      <div class="hero-figure"><span class="big" id="lv-last"></span><span class="chg" id="lv-chg"></span><span class="note" id="lv-range"></span></div>
+      <div class="chart" id="lv-chart" style="min-height:260px"></div>
+    </div>
+
+    <div class="kpis" id="lv-kpis"></div>
+
+    <div class="grid g2">
+      <div class="card">
+        <div class="card-head"><h2>Sectors today</h2><span class="note">Change from yesterday's close</span></div>
+        <div class="chart" id="lv-sectors"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Nifty 50 stocks today</h2><span class="note" id="lv-n50-note"></span></div>
+        <div class="breadth-bar" id="lv-breadth"></div>
+        <div class="movers">
+          <div><h3 class="up">Top gainers</h3><ul class="mlist" id="lv-gainers"></ul></div>
+          <div><h3 class="down">Top losers</h3><ul class="mlist" id="lv-losers"></ul></div>
+        </div>
+      </div>
+      <div class="card span2">
+        <div class="card-head"><h2>Nifty 50 heatmap</h2><span class="note">Each tile is one stock, coloured by today's change. Hover for details.</span></div>
+        <div class="heat heat-sm" id="lv-heat"></div>
       </div>
     </div>
   </section>

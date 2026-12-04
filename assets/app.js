@@ -75,6 +75,7 @@
     const H = o.height || 320;
     const svg = svgFor(node, w, H, o.label);
     const vals = o.series.flatMap((s) => s.v.filter(ok));
+    if (vals.length && o.refInDomain && ok(o.ref)) vals.push(o.ref);
     if (!vals.length) { node.replaceChildren(el('p', 'empty', 'No data for this period.')); return; }
     const y = d3.scaleLinear().domain(d3.extent(vals)).nice().range([H - 26, 10]);
     const ticks = y.ticks(Math.max(3, Math.floor(H / 60)));
@@ -84,7 +85,7 @@
     yAxisLeft(svg, y, ticks, yf, m.l, w - m.r);
     if (ok(o.ref)) svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(o.ref)).attr('y2', y(o.ref)).style('stroke', 'var(--faint)').style('stroke-dasharray', '3 3');
     svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - 26})`)
-      .call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((w - m.l) / 95))).tickSizeOuter(0));
+      .call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((w - m.l) / 95))).tickFormat(o.xFmt || null).tickSizeOuter(0));
     const line = d3.line().defined(ok).x((v, i) => x(o.x[i])).y((v) => y(v));
     o.series.forEach((s) => {
       svg.append('path').attr('d', line(s.v)).style('fill', 'none').style('stroke', s.color).style('stroke-width', s.width || 1.8).style('stroke-linejoin', 'round');
@@ -100,7 +101,7 @@
         rule.attr('x1', x(o.x[i])).attr('x2', x(o.x[i])).attr('opacity', 1);
         dots.selectAll('circle').data(o.series.filter((s) => ok(s.v[i]))).join('circle').attr('r', 4).attr('cx', x(o.x[i])).attr('cy', (s) => y(s.v[i])).style('fill', (s) => s.color).style('stroke', 'var(--surface)').style('stroke-width', 2);
         const rows = o.series.filter((s) => ok(s.v[i])).sort((a, b) => b.v[i] - a.v[i]).map((s) => [s.name, (o.tipFmt || yf)(s.v[i])]);
-        tipShow(ev, d3.utcFormat('%-d %b %Y')(o.x[i]), rows);
+        tipShow(ev, (o.tipX || d3.utcFormat('%-d %b %Y'))(o.x[i]), rows);
       })
       .on('pointerleave', () => { rule.attr('opacity', 0); dots.selectAll('*').remove(); tipHide(); });
   }
@@ -266,7 +267,7 @@
   });
 
   // ---------------------------------------------------------------- router
-  const PAGES = { overview: 'Overview', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', deals: 'Bulk & block deals', fno: 'F&O positioning', mcx: 'MCX commodities', about: 'About' };
+  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', deals: 'Bulk & block deals', fno: 'F&O positioning', mcx: 'MCX commodities', about: 'About' };
   let current = null;
   function route() {
     let p = location.hash.replace('#', '');
@@ -754,6 +755,115 @@
     ], { sort: { key: 'month', dir: -1 } }).set(X.monthly);
   }
 
+  // ---------------------------------------------------------------- LIVE (intraday snapshot, refreshed every 5 minutes)
+  const LIVE_URLS = [
+    ['https://api.github.com/repos/TeRMInaTor691/marketpulse/contents/live.json?ref=live', { headers: { Accept: 'application/vnd.github.raw+json' } }],
+    ['https://raw.githubusercontent.com/TeRMInaTor691/marketpulse/live/live.json', {}],
+    ['data/live.json', {}],
+  ];
+  const IST_MS = 5.5 * 36e5;
+  const istFmt = (iso, opts) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', ...opts });
+  async function fetchLive() {
+    let best = null;
+    for (const [u, o] of LIVE_URLS) {
+      try {
+        const r = await fetch(u + (u.includes('?') ? '&' : '?') + 't=' + Date.now(), { cache: 'no-store', ...o });
+        if (!r.ok) continue;
+        const j = await r.json();
+        if (j && j.indices && (!best || j.updated > best.updated)) best = j;
+        if (best && Date.now() - new Date(best.updated) < 15 * 6e4) break;  // fresh enough, stop
+      } catch (e) { /* try the next source */ }
+    }
+    return best;
+  }
+  let livePick = 'Nifty 50';
+  function liveIdx(L, n) { return (L.indices || []).find((i) => i.name === n); }
+  function renderLive() {
+    const L = D.live; if (!L) { errMsg($('#lv-status'), 'Live prices are not available right now.'); return; }
+    const upd = istFmt(L.updated, { hour: 'numeric', minute: '2-digit' });
+    if (L.market_open) $('#fresh-text').textContent = `Live · ${upd} IST`;
+    const sess = L.session ? F.day(L.session) : '';
+    const pill = (open) => { const p = el('span', 'live-pill' + (open ? '' : ' closed')); p.append(el('span', 'dot'), open ? 'Market open' : 'Market closed'); return p; };
+    $('#lv-status').replaceChildren(pill(L.market_open),
+      el('span', '', L.market_open ? `Updated ${upd} IST · next update in about 5 minutes` : `Last session ${sess}${L.last_trade ? ', last trade ' + istFmt(L.last_trade, { hour: 'numeric', minute: '2-digit' }) + ' IST' : ''} · checked ${istFmt(L.updated, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST`));
+
+    // overview strip
+    const bar = $('#ov-live'); bar.hidden = false; bar.replaceChildren(pill(L.market_open));
+    ['Nifty 50', 'Sensex', 'Nifty Bank', 'India VIX'].forEach((n) => {
+      const q = liveIdx(L, n); if (!q) return;
+      const it = el('span', 'lb-item'); it.append(el('b', '', n), el('span', 'num', F.inr(q.last)), signed(q.chg_pct, (v) => F.pct(v, 2))); bar.append(it);
+    });
+    bar.append(el('span', 'lb-go', (L.market_open ? `Live · ${upd} IST` : `Today · ${sess}`) + ' →'));
+
+    // main intraday chart
+    const paintMain = () => {
+      const q = liveIdx(L, livePick) || {};
+      $('#lv-title').textContent = `${livePick} ${L.market_open ? 'today' : 'on ' + sess}`;
+      $('#lv-last').textContent = F.inr(q.last);
+      const c = $('#lv-chg'); c.textContent = q.last && q.prev ? `${q.last - q.prev >= 0 ? '+' : '−'}${F.inr(Math.abs(q.last - q.prev))} (${F.pct(q.chg_pct, 2)})` : '—'; c.className = 'chg ' + signCls(q.chg_pct);
+      $('#lv-range').textContent = ok(q.low) ? `Day range ${F.inr(q.low)} – ${F.inr(q.high)} · previous close ${F.inr(q.prev)}` : '';
+      redraw($('#lv-chart'));
+    };
+    chart($('#lv-chart'), (node, w) => {
+      const q = liveIdx(L, livePick) || {}; const S = q.series || [];
+      if (!S.length) { node.replaceChildren(el('p', 'empty', 'No intraday prices yet for this session.')); return; }
+      const xs = S.map((p) => new Date(p[0] * 1000 + IST_MS));
+      const day = new Date(Math.floor(+xs[0] / 864e5) * 864e5);
+      const xEnd = new Date(+day + (15.5 * 36e5)); const xStart = new Date(+day + 9.25 * 36e5);
+      const color = (q.chg_pct || 0) >= 0 ? 'var(--up)' : 'var(--down)';
+      lineChart(node, w, {
+        height: 260, label: `${livePick} intraday, 5-minute prices`, x: [xStart, ...xs, xEnd], ref: q.prev,
+        series: [{ name: livePick, color, width: 2.2, v: [null, ...S.map((p) => p[1]), null] }],
+        refInDomain: true, yFmt: d3.format(',.0f'), xFmt: d3.utcFormat('%H:%M'), tipX: (d) => d3.utcFormat('%H:%M IST')(d), tipFmt: (v) => F.inr(v),
+      });
+    });
+    if (!$('#lv-pick').dataset.bound) { $('#lv-pick').dataset.bound = '1'; seg('lv-pick', (v) => { livePick = v; paintMain(); }); }
+    paintMain();
+
+    // KPI tiles: broad, VIX, global
+    const tile = (n, d = 2, href) => { const q = liveIdx(L, n); if (!q) return null; return { k: n, v: F.inr(q.last, d), s: `${F.pct(q.chg_pct, 2)} today`, cls: '', href, sc: q.chg_pct }; };
+    const items = ['Nifty Next 50', 'Nifty 500', 'Nifty Midcap 150', 'Nifty Smallcap 250', 'India VIX', 'USD/INR', 'Brent crude ($)', 'Gold ($/oz)'].map((n) => tile(n, n === 'USD/INR' ? 3 : 2)).filter(Boolean);
+    kpis($('#lv-kpis'), items);
+    $$('#lv-kpis .kpi').forEach((k, i) => { const s = $('.s', k); s.className = 's ' + signCls(items[i].sc); });
+
+    // sectors
+    chart($('#lv-sectors'), (node, w) => {
+      const rows = (L.indices || []).filter((i) => i.group === 'sector' && ok(i.chg_pct)).sort((a, b) => b.chg_pct - a.chg_pct);
+      divBars(node, w, rows, {
+        bar: 16, label: 'Sector change today', name: (d) => d.name, value: (d) => d.chg_pct, key: (d) => d.name,
+        fmt: (v) => F.pct(v, 2), tick: (v) => v + '%', tipTitle: (d) => d.name,
+        tipRows: (d) => [['Last', F.inr(d.last)], ['Change', F.pct(d.chg_pct, 2)], ['Day range', `${F.inr(d.low)} – ${F.inr(d.high)}`]],
+      });
+    });
+
+    // Nifty 50 stocks
+    const st = (L.nifty50 || []).filter((s) => ok(s.chg_pct)).sort((a, b) => b.chg_pct - a.chg_pct);
+    const up = st.filter((s) => s.chg_pct > 0).length, dn = st.filter((s) => s.chg_pct < 0).length;
+    $('#lv-n50-note').textContent = `${up} up, ${dn} down, ${st.length - up - dn} unchanged`;
+    const bb = $('#lv-breadth'); bb.replaceChildren();
+    [[up, 'var(--up)'], [st.length - up - dn, 'var(--faint)'], [dn, 'var(--down)']].forEach(([n, c]) => { const s = el('span'); s.style.width = (st.length ? (n / st.length) * 100 : 0) + '%'; s.style.background = c; bb.append(s); });
+    bb.title = `${up} advancing, ${dn} declining`;
+    const ml = (list, ul) => ul.replaceChildren(...list.map((r) => { const li = el('li'); const nm = el('span', 'nm', r.name.replace(/ (Ltd\.?|Limited)$/i, '')); nm.append(el('small', '', r.symbol)); li.append(nm, signed(r.chg_pct, (v) => F.pct(v, 2))); li.title = `₹${F.inr(r.last)}`; return li; }));
+    ml(st.slice(0, 5), $('#lv-gainers')); ml(st.slice(-5).reverse(), $('#lv-losers'));
+    const heat = $('#lv-heat'); heat.replaceChildren();
+    const lim = Math.max(1.5, d3.max(st, (s) => Math.abs(s.chg_pct)) || 1.5);
+    st.forEach((s) => {
+      const t = el('div'); const k = Math.min(1, Math.abs(s.chg_pct) / lim);
+      t.style.background = `color-mix(in srgb, ${s.chg_pct >= 0 ? 'var(--up)' : 'var(--down)'} ${Math.round(8 + 52 * k)}%, var(--surface))`;
+      t.append(el('span', 'hn', s.symbol), el('span', 'hv', F.pct(s.chg_pct, 2)));
+      t.addEventListener('pointermove', (ev) => tipShow(ev, s.name, [['Price', '₹' + F.inr(s.last)], ['Today', F.pct(s.chg_pct, 2)], ['Industry', s.industry || '—']]));
+      t.addEventListener('pointerleave', tipHide);
+      heat.append(t);
+    });
+  }
+  async function refreshLive() {
+    const L = await fetchLive();
+    if (L && (!D.live || L.updated !== D.live.updated)) { D.live = L; try { renderLive(); } catch (e) { console.error('renderLive', e); } }
+    else if (!L && !D.live) { try { renderLive(); } catch (e) { /* nothing */ } }
+  }
+  setInterval(() => { if (!document.hidden) refreshLive(); }, 60 * 1000 * 2.5);
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshLive(); });
+
   // ---------------------------------------------------------------- About / status
   function renderAbout(meta) {
     const a = meta.asof || {};
@@ -781,6 +891,7 @@
       try { fn(); } catch (e) { console.error(fn.name, e); }
     });
     route();
+    refreshLive();
   }
   boot();
 })();
