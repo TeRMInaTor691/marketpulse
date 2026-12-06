@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/style.css?v=202612061234">
+<link rel="stylesheet" href="assets/style.css?v=202612061244">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -247,33 +247,36 @@
   <section class="page" data-page="dma" hidden>
     <div class="page-head">
       <span class="eyebrow">Trend scanner</span>
-      <h1>Nifty 500 stocks above and below their 200-day average</h1>
-      <p class="lede">The 200-day moving average (200-DMA) is the average closing price of the last 200 trading days. A stock closing above it is usually in a long-term uptrend; below it, a downtrend. The share of stocks above it is a common gauge of how broad a rally is.</p>
+      <h1>Stocks above and below their 200-day average</h1>
+      <p class="lede">The 200-day moving average (200-DMA) is the average closing price of the last 200 trading days. A stock closing above it is usually in a long-term uptrend; below it, a downtrend. The share of stocks above it is a common gauge of how broad a rally is. Shown for the Nifty 500 and its Midcap 150 and Smallcap 250 parts.</p>
     </div>
     <div class="kpis" id="dm-kpis"></div>
     <div class="card">
-      <div class="card-head"><h2>Share of Nifty 500 stocks above their 200-DMA</h2><span class="note">Above 50% means most stocks are in an uptrend</span></div>
+      <div class="card-head"><h2>Share of stocks above their 200-DMA</h2><span class="note">Above 50% means most stocks are in an uptrend</span></div>
       <div class="controls">
+        <div class="seg" id="dm-grp" role="group" aria-label="Index">
+          <button type="button" data-v="n500" aria-pressed="true">Nifty 500</button><button type="button" data-v="mid">Midcap 150</button><button type="button" data-v="small">Smallcap 250</button><button type="button" data-v="all">Compare all</button>
+        </div>
         <div class="seg" id="dm-range" role="group" aria-label="Period">
           <button type="button" data-v="3">3M</button><button type="button" data-v="12">1Y</button><button type="button" data-v="36">3Y</button><button type="button" data-v="60" aria-pressed="true">5Y</button><button type="button" data-v="0">Since 2016</button>
         </div>
         <span class="count" id="dm-pctl"></span>
       </div>
-      <div class="legend"><span><i style="background:var(--s1)"></i>Share above 200-DMA</span><span><i class="dash" style="border-color:var(--s2)"></i>Mean for period</span><span><i class="dash dot" style="border-color:var(--s3)"></i>Median for period</span><span><i class="dash" style="border-color:var(--faint)"></i>50%</span></div>
+      <div class="legend" id="dm-legend"></div>
       <p class="stats-line" id="dm-stats"></p>
       <div class="chart" id="dm-hist" style="min-height:260px"></div>
-      <h3 class="sub">Nifty 500 index</h3>
+      <h3 class="sub" id="dm-idx-title">Nifty 500 index</h3>
       <div class="chart" id="dm-idx" style="min-height:150px"></div>
       <p class="note" id="dm-hist-note"></p>
     </div>
     <div class="grid g2">
       <div class="card" id="dm-cross-card">
-        <div class="card-head"><h2>Crossed in the latest session</h2><span class="note" id="dm-cross-note"></span></div>
+        <div class="card-head"><h2>Nifty 500 stocks that crossed in the latest session</h2><span class="note" id="dm-cross-note"></span></div>
         <h3 class="sub up">Moved above</h3><div class="tags" id="dm-cross-up"></div>
         <h3 class="sub down">Fell below</h3><div class="tags" id="dm-cross-down"></div>
       </div>
       <div class="card">
-        <div class="card-head"><h2>By sector</h2><span class="note">Share of each sector's stocks above the 200-DMA</span></div>
+        <div class="card-head"><h2>By sector</h2><span class="note">Share of each sector's Nifty 500 stocks above the 200-DMA</span></div>
         <div class="chart" id="dm-sec" style="min-height:300px"></div>
       </div>
     </div>
@@ -283,6 +286,7 @@
         <div class="seg" id="dm-list" role="group" aria-label="List">
           <button type="button" data-v="above" aria-pressed="true">Above 200-DMA</button><button type="button" data-v="below">Below 200-DMA</button>
         </div>
+        <select id="dm-size" aria-label="Size"><option value="">All Nifty 500</option><option value="Large">Large (Nifty 100)</option><option value="Mid">Midcap 150</option><option value="Small">Smallcap 250</option></select>
         <select id="dm-sector" aria-label="Sector"><option value="">All sectors</option></select>
         <input type="search" id="dm-q" placeholder="Search symbol or company" aria-label="Search">
         <label class="check"><input type="checkbox" id="dm-crossonly"> Crossed today only</label>
@@ -438,6 +442,6 @@
 <div id="tip" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
-<script src="assets/app.js?v=202612061234"></script>
+<script src="assets/app.js?v=202612061244"></script>
 </body>
 </html>

@@ -237,4 +237,4 @@ footer { border-top: 1px solid var(--line); }
 .legend i.dash.dot { border-top-style: dotted; }
 .stats-line { font-size: 13px; color: var(--muted); margin: 6px 0 4px; }
 .stats-line .stat-mean { color: var(--s2); font-weight: 600; }
-.stats-line .stat-med { color: var(--s3); font-weight: 600; }
+.stats-line .stat-med { color: var(--s6); font-weight: 600; }

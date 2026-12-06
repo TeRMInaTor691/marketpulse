@@ -611,63 +611,100 @@
   }
 
   // ---------------------------------------------------------------- 200-DMA
+  const DMA_G = { n500: { name: 'Nifty 500', color: 'var(--s1)' }, mid: { name: 'Midcap 150', color: 'var(--s4)' }, small: { name: 'Smallcap 250', color: 'var(--s3)' } };
   function renderDma() {
     const M = D.dma200;
     if (!M || !M.rows) { errMsg($('#dm-table'), '200-DMA data is not available right now.'); return; }
+    // history: columnar {date:[], n500:{pct,above,total,idx}, mid:{...}, small:{...}}; older files were flat (Nifty 500 only)
     const Hc = M.history || {};
-    const hist = Array.isArray(Hc) ? Hc : (Hc.date || []).map((d, i) => ({ date: d, pct: Hc.pct[i], above: Hc.above[i], total: Hc.total[i], n500: Hc.n500[i] }));
-    const l = hist[hist.length - 1] || {}, p = hist[hist.length - 2];
-    const wk = hist[hist.length - 6];
-    const below = M.covered - M.above, pctA = M.covered ? (100 * M.above) / M.covered : null;
+    const dates = Hc.date || (Array.isArray(Hc) ? Hc.map((h) => h.date) : []);
+    const col = (g, f) => (Hc[g] ? Hc[g][f] : g === 'n500' && Hc[f === 'idx' ? 'n500' : f]) || [];
+    const allX = dates.map(parseDay);
+    const G = M.groups || { n500: { universe: M.universe, covered: M.covered, above: M.above } };
+    const last = (g) => { const v = col(g, 'pct'); return v[v.length - 1]; };
+    const prev = (g, n) => { const v = col(g, 'pct'); return v[v.length - 1 - n]; };
+    const chg = (g, n) => { const a = last(g), b = prev(g, n); return ok(a) && ok(b) ? a - b : null; };
+    const pts = (v) => (ok(v) ? (v >= 0 ? '+' : '−') + Math.abs(v).toFixed(1) + ' pts' : '—');
     const up = M.rows.filter((r) => r.crossed && r.above), dn = M.rows.filter((r) => r.crossed && !r.above);
     kpis($('#dm-kpis'), [
-      { k: 'Above 200-DMA', v: F.int(M.above), cls: 'up', s: `${ok(pctA) ? pctA.toFixed(1) + '%' : '—'} of ${F.int(M.covered)} stocks` },
-      { k: 'Below 200-DMA', v: F.int(below), cls: 'down', s: `${ok(pctA) ? (100 - pctA).toFixed(1) + '%' : '—'} of ${F.int(M.covered)} stocks` },
-      { k: 'Change in share above', v: p ? (l.pct - p.pct >= 0 ? '+' : '−') + Math.abs(l.pct - p.pct).toFixed(1) + ' pts' : '—', cls: p ? signCls(l.pct - p.pct) : '', s: wk ? `${(l.pct - wk.pct >= 0 ? '+' : '−') + Math.abs(l.pct - wk.pct).toFixed(1)} pts over 5 sessions` : 'vs previous session' },
-      { k: 'Crossed today', v: `${up.length} ↑ · ${dn.length} ↓`, s: `moved above · fell below on ${F.dayShort(M.asof)}` },
+      ...Object.keys(DMA_G).filter((g) => G[g]).map((g) => {
+        const s = G[g], pc = s.covered ? (100 * s.above) / s.covered : null;
+        return { k: `${DMA_G[g].name} above 200-DMA`, v: ok(pc) ? pc.toFixed(1) + '%' : '—', cls: pc >= 50 ? 'up' : 'down',
+          s: `${F.int(s.above)} above · ${F.int(s.covered - s.above)} below · ${pts(chg(g, 1))} on the day` };
+      }),
+      { k: 'Crossed today (Nifty 500)', v: `${up.length} ↑ · ${dn.length} ↓`, s: `moved above · fell below on ${F.dayShort(M.asof)}` },
     ]);
-    const allX = hist.map((h) => parseDay(h.date));
-    const drawHist = (months) => {
+
+    // ---- history chart: one group with mean/median, or all three compared
+    const grpSel = seg('dm-grp', () => drawHist(rangeSel()));
+    const rangeSel = seg('dm-range', (v) => drawHist(v));
+    const periodName = (months) => ({ 3: '3 months', 12: '1 year', 36: '3 years', 60: '5 years', 0: 'since ' + (dates[0] || '').slice(0, 4) }[months] || 'period');
+    const statTxt = (pv) => { const mn = d3.mean(pv), md = d3.median(pv); return [mn, md]; };
+    function drawHist(months) {
       let i0 = 0;
       if (+months) { const from = d3.utcMonth.offset(allX[allX.length - 1], -months); i0 = Math.max(0, d3.bisectLeft(allX.map(Number), +from)); }
-      const xs = allX.slice(i0), hs = hist.slice(i0);
+      const xs = allX.slice(i0);
       const xf = +months && +months <= 12 ? d3.utcFormat('%-d %b') : d3.utcFormat('%b %Y');
-      const pv = hs.map((h) => h.pct).filter(ok);
-      const mean = d3.mean(pv), med = d3.median(pv);
-      const label = { 3: '3 months', 12: '1 year', 36: '3 years', 60: '5 years', 0: 'since ' + (hist[0] ? hist[0].date.slice(0, 4) : '') }[months] || 'period';
-      const mb = mean >= med; // put the lower label under its line so the two don't overlap
-      $('#dm-stats').replaceChildren(
-        el('span', 'stat-mean', `Mean ${ok(mean) ? mean.toFixed(1) + '%' : '—'}`), ' · ',
-        el('span', 'stat-med', `Median ${ok(med) ? med.toFixed(1) + '%' : '—'}`),
-        ` ${+months ? 'over ' : ''}${label} (${F.int(pv.length)} sessions) · range ${ok(d3.min(pv)) ? d3.min(pv).toFixed(0) + '–' + d3.max(pv).toFixed(0) + '%' : '—'}`);
-      chart($('#dm-hist'), (node, w) => lineChart(node, w, {
-        height: 260, label: `Percentage of Nifty 500 stocks above their 200-day moving average, by day, with mean ${ok(mean) ? mean.toFixed(1) : ''}% and median ${ok(med) ? med.toFixed(1) : ''}% for the period`,
-        x: xs, series: [{ name: 'Above 200-DMA', v: hs.map((h) => h.pct), color: 'var(--s1)', width: 1.6 }],
-        ref: 50, refInDomain: true, yFmt: (v) => v + '%', tipFmt: (v) => v.toFixed(1) + '%', xFmt: xf,
-        refs: [
-          { v: mean, label: `Mean ${ok(mean) ? mean.toFixed(1) : ''}%`, color: 'var(--s2)', below: !mb },
-          { v: med, label: `Median ${ok(med) ? med.toFixed(1) : ''}%`, color: 'var(--s3)', dash: '2 3', below: mb },
-        ],
-      }));
-      chart($('#dm-idx'), (node, w) => lineChart(node, w, {
-        height: 150, label: 'Nifty 500 index level, same period',
-        x: xs, series: [{ name: 'Nifty 500', v: hs.map((h) => h.n500), color: 'var(--s2)', width: 1.4 }],
-        yFmt: d3.format(',.0f'), xFmt: xf,
-      }));
+      const g = grpSel(), lbl = periodName(months), over = +months ? 'over ' : '';
+      const legend = $('#dm-legend');
+      if (g !== 'all') {
+        const pv = col(g, 'pct').slice(i0), [mean, med] = statTxt(pv.filter(ok)), mb = mean >= med, C = DMA_G[g];
+        legend.innerHTML = `<span><i style="background:${C.color}"></i>${C.name} share above 200-DMA</span><span><i class="dash" style="border-color:var(--s2)"></i>Mean for period</span><span><i class="dash dot" style="border-color:var(--s6)"></i>Median for period</span><span><i class="dash" style="border-color:var(--faint)"></i>50%</span>`;
+        const vals = pv.filter(ok);
+        $('#dm-stats').replaceChildren(
+          el('span', 'stat-mean', `Mean ${ok(mean) ? mean.toFixed(1) + '%' : '—'}`), ' · ', el('span', 'stat-med', `Median ${ok(med) ? med.toFixed(1) + '%' : '—'}`),
+          ` ${over}${lbl} (${F.int(vals.length)} sessions) · range ${vals.length ? d3.min(vals).toFixed(0) + '–' + d3.max(vals).toFixed(0) + '%' : '—'}`);
+        chart($('#dm-hist'), (node, w) => lineChart(node, w, {
+          height: 260, label: `Percentage of ${C.name} stocks above their 200-day moving average, with mean and median for the period`,
+          x: xs, series: [{ name: C.name, v: pv, color: C.color, width: 1.6 }],
+          ref: 50, refInDomain: true, yFmt: (v) => v + '%', tipFmt: (v) => v.toFixed(1) + '%', xFmt: xf,
+          refs: [{ v: mean, label: `Mean ${ok(mean) ? mean.toFixed(1) : ''}%`, color: 'var(--s2)', below: !mb },
+                 { v: med, label: `Median ${ok(med) ? med.toFixed(1) : ''}%`, color: 'var(--s6)', dash: '2 3', below: mb }],
+        }));
+        $('#dm-idx-title').textContent = `${C.name} index`;
+        const iv = col(g, 'idx').slice(i0);
+        chart($('#dm-idx'), (node, w) => lineChart(node, w, {
+          height: 150, label: `${C.name} index level, same period`, x: xs, series: [{ name: C.name, v: iv, color: 'var(--s2)', width: 1.4 }], yFmt: d3.format(',.0f'), xFmt: xf,
+        }));
+      } else {
+        const keys = Object.keys(DMA_G).filter((k) => Hc[k] || k === 'n500');
+        legend.innerHTML = keys.map((k) => `<span><i style="background:${DMA_G[k].color}"></i>${DMA_G[k].name}</span>`).join('') + '<span><i class="dash" style="border-color:var(--faint)"></i>50%</span>';
+        const parts = [];
+        keys.forEach((k, n) => {
+          const [mn, md] = statTxt(col(k, 'pct').slice(i0).filter(ok));
+          if (n) parts.push(' · ');
+          const s = el('span', null, `${DMA_G[k].name}: mean ${ok(mn) ? mn.toFixed(1) + '%' : '—'}, median ${ok(md) ? md.toFixed(1) + '%' : '—'}`); s.style.color = DMA_G[k].color; s.style.fontWeight = 600;
+          parts.push(s);
+        });
+        $('#dm-stats').replaceChildren(...parts, ` ${over}${lbl}`);
+        chart($('#dm-hist'), (node, w) => lineChart(node, w, {
+          height: 260, label: 'Percentage of stocks above their 200-day moving average: Nifty 500, Midcap 150 and Smallcap 250',
+          x: xs, series: keys.map((k) => ({ name: DMA_G[k].name, v: col(k, 'pct').slice(i0), color: DMA_G[k].color, width: 1.4 })),
+          ref: 50, refInDomain: true, yFmt: (v) => v + '%', tipFmt: (v) => v.toFixed(1) + '%', xFmt: xf,
+        }));
+        $('#dm-idx-title').textContent = 'Index levels, rebased to 100 at the start of the period';
+        const rebased = keys.map((k) => { const v = col(k, 'idx').slice(i0); const b = v.find(ok); return { name: DMA_G[k].name, v: v.map((x) => (ok(x) && b ? (100 * x) / b : null)), color: DMA_G[k].color, width: 1.4 }; });
+        chart($('#dm-idx'), (node, w) => lineChart(node, w, {
+          height: 170, label: 'Nifty 500, Midcap 150 and Smallcap 250 index levels rebased to 100', x: xs, series: rebased, ref: 100, yFmt: d3.format(',.0f'), tipFmt: (v) => v.toFixed(1), xFmt: xf,
+        }));
+      }
       [$('#dm-hist'), $('#dm-idx')].forEach(redraw);
-    };
-    drawHist(seg('dm-range', drawHist)());
-    if (ok(l.pct) && hist.length > 250) {
-      const below = hist.filter((h) => h.pct < l.pct).length;
-      $('#dm-pctl').textContent = `Today's ${l.pct.toFixed(1)}% is higher than ${Math.round((100 * below) / hist.length)}% of days since ${hist[0].date.slice(0, 4)}`;
     }
-    $('#dm-hist-note').textContent = `Daily since ${F.day(hist[0] && hist[0].date)}. Uses today's Nifty 500 members for every past date, so older readings leave out companies that have since dropped out of the index`
-      + (M.nightly_from ? `; values before ${F.day(M.nightly_from)} were rebuilt from Yahoo Finance adjusted closes and can differ from the nightly scan by about 1 point.` : '.');
-    const tag = (r) => { const t = el('span', 'tag', r.symbol); t.title = `${r.name} · ₹${F.inr(r.close)} · ${F.pct(r.pct, 2)} vs 200-DMA ₹${F.inr(r.dma)}`; return t; };
+    drawHist(rangeSel());
+    const n5 = col('n500', 'pct'), lp = n5[n5.length - 1];
+    if (ok(lp) && n5.length > 250) {
+      const below = n5.filter((v) => ok(v) && v < lp).length, tot = n5.filter(ok).length;
+      $('#dm-pctl').textContent = `Nifty 500 today: ${lp.toFixed(1)}%, higher than ${Math.round((100 * below) / tot)}% of days since ${(dates[0] || '').slice(0, 4)}`;
+    }
+    $('#dm-hist-note').textContent = `Daily since ${F.day(dates[0])}. Uses today's index members for every past date, so older readings leave out companies that have since dropped out`
+      + (M.nightly_from ? `; values before ${F.day(M.nightly_from)} were rebuilt from Yahoo Finance adjusted closes and can differ from the nightly scan by about 1 point.` : '.')
+      + ' The Midcap 150 index line starts later because older index data is not available.';
+
+    // ---- crossings and sectors (Nifty 500)
+    const tag = (r) => { const t = el('span', 'tag', r.symbol); t.title = `${r.name}${r.seg ? ' · ' + r.seg + 'cap' : ''} · ₹${F.inr(r.close)} · ${F.pct(r.pct, 2)} vs 200-DMA ₹${F.inr(r.dma)}`; return t; };
     $('#dm-cross-up').replaceChildren(...(up.length ? up.sort((a, b) => b.pct - a.pct).map(tag) : [el('span', 'note', 'None')]));
     $('#dm-cross-down').replaceChildren(...(dn.length ? dn.sort((a, b) => a.pct - b.pct).map(tag) : [el('span', 'note', 'None')]));
     $('#dm-cross-note').textContent = `Session of ${F.day(M.asof)}`;
-
     const sec = (M.sectors || []).filter((s) => s.total >= 3);
     chart($('#dm-sec'), (node, w) => {
       const rowH = 22, H = sec.length * rowH + 24;
@@ -675,20 +712,21 @@
       const lw = Math.min(170, measure(svg, sec.map((s) => s.industry)) + 10), rw = 64;
       const x = d3.scaleLinear().domain([0, 100]).range([lw, w - rw]);
       svg.append('line').attr('x1', x(50)).attr('x2', x(50)).attr('y1', 0).attr('y2', H - 20).style('stroke', 'var(--faint)').style('stroke-dasharray', '3 3');
-      svg.append('text').attr('class', 'axis-t').attr('x', x(50)).attr('y', H - 6).attr('text-anchor', 'middle').style('font-size', '11px').style('fill', 'var(--muted)').text('50%');
-      const g = svg.selectAll('g.r').data(sec).join('g').attr('class', 'r').attr('transform', (d, i) => `translate(0,${i * rowH})`);
-      g.append('text').attr('x', lw - 8).attr('y', rowH / 2).attr('dy', '0.35em').attr('text-anchor', 'end').style('font-size', '12px').style('fill', 'var(--ink)')
+      svg.append('text').attr('x', x(50)).attr('y', H - 6).attr('text-anchor', 'middle').style('font-size', '11px').style('fill', 'var(--muted)').text('50%');
+      const gg = svg.selectAll('g.r').data(sec).join('g').attr('class', 'r').attr('transform', (d, i) => `translate(0,${i * rowH})`);
+      gg.append('text').attr('x', lw - 8).attr('y', rowH / 2).attr('dy', '0.35em').attr('text-anchor', 'end').style('font-size', '12px').style('fill', 'var(--ink)')
         .text((d) => (d.industry.length > 24 ? d.industry.slice(0, 23) + '…' : d.industry));
-      g.append('rect').attr('x', x(0)).attr('y', 4).attr('height', rowH - 8).attr('width', Math.max(0, x(100) - x(0))).attr('rx', 3).style('fill', 'var(--surface-2)');
-      g.append('rect').attr('x', x(0)).attr('y', 4).attr('height', rowH - 8).attr('width', (d) => Math.max(0, x(d.pct) - x(0))).attr('rx', 3)
+      gg.append('rect').attr('x', x(0)).attr('y', 4).attr('height', rowH - 8).attr('width', Math.max(0, x(100) - x(0))).attr('rx', 3).style('fill', 'var(--surface-2)');
+      gg.append('rect').attr('x', x(0)).attr('y', 4).attr('height', rowH - 8).attr('width', (d) => Math.max(0, x(d.pct) - x(0))).attr('rx', 3)
         .style('fill', (d) => (d.pct >= 50 ? 'var(--up)' : 'var(--down)'));
-      g.append('text').attr('x', w - rw + 6).attr('y', rowH / 2).attr('dy', '0.35em').style('font-size', '12px').style('fill', 'var(--muted)').style('font-variant-numeric', 'tabular-nums')
+      gg.append('text').attr('x', w - rw + 6).attr('y', rowH / 2).attr('dy', '0.35em').style('font-size', '12px').style('fill', 'var(--muted)').style('font-variant-numeric', 'tabular-nums')
         .text((d) => `${Math.round(d.pct)}% (${d.above}/${d.total})`);
-      g.append('rect').attr('x', 0).attr('y', 0).attr('width', w).attr('height', rowH).style('fill', 'transparent')
+      gg.append('rect').attr('x', 0).attr('y', 0).attr('width', w).attr('height', rowH).style('fill', 'transparent')
         .on('pointermove', (ev, d) => tipShow(ev, d.industry, [['Above 200-DMA', `${d.above} of ${d.total}`], ['Share', d.pct.toFixed(1) + '%']]))
         .on('pointerleave', tipHide);
     });
 
+    // ---- full table
     const sel = $('#dm-sector');
     [...new Set(M.rows.map((r) => r.industry))].sort().forEach((s) => { const o = el('option', null, s); o.value = s; sel.append(o); });
     $('#dm-asof').textContent = `Closes of ${F.day(M.asof)} · ${F.int(M.covered)} of ${F.int(M.universe)} Nifty 500 stocks`;
@@ -696,6 +734,7 @@
     const t = makeTable($('#dm-table'), [
       { key: 'symbol', label: 'Symbol' },
       { key: 'name', label: 'Company', wrap: true },
+      { key: 'seg', label: 'Size', fmt: (v) => ({ Large: 'Large (Nifty 100)', Mid: 'Midcap 150', Small: 'Smallcap 250' }[v] || '—') },
       { key: 'industry', label: 'Sector', wrap: true },
       { key: 'close', label: 'Close', num: true, fmt: (v) => F.inr(v) },
       { key: 'dma', label: '200-DMA', num: true, fmt: (v) => F.inr(v) },
@@ -703,13 +742,14 @@
       { key: 'days', label: 'Sessions on this side', num: true, fmt: (v, r) => (r.crossed ? 'Crossed today' : F.int(v) + (r.capped ? '+' : '')) },
     ], { sort: { key: 'pct', dir: -1 }, empty: 'No stocks match these filters.' });
     const paint = () => {
-      const L = list() === 'above', s = sel.value, q = $('#dm-q').value.trim().toLowerCase(), co = $('#dm-crossonly').checked;
-      const all = M.rows.filter((r) => r.above === L);
+      const L = list() === 'above', s = sel.value, z = $('#dm-size').value, q = $('#dm-q').value.trim().toLowerCase(), co = $('#dm-crossonly').checked;
+      const inSize = (r) => !z || r.seg === z;
+      const all = M.rows.filter((r) => r.above === L && inSize(r));
       const rows = all.filter((r) => (!s || r.industry === s) && (!co || r.crossed) && (!q || r.symbol.toLowerCase().includes(q) || String(r.name).toLowerCase().includes(q)));
       $('#dm-count').textContent = `${F.int(rows.length)} of ${F.int(all.length)}`;
       t.set(rows);
     };
-    sel.addEventListener('change', paint); $('#dm-crossonly').addEventListener('change', paint); $('#dm-q').addEventListener('input', paint);
+    [sel, $('#dm-size'), $('#dm-crossonly')].forEach((e) => e.addEventListener('change', paint)); $('#dm-q').addEventListener('input', paint);
     paint();
     const ms = M.missing || [];
     $('#dm-missing').textContent = ms.length ? `Not included (${ms.length}): ` + ms.map((m) => `${m.symbol} (${m.reason})`).join(', ') + '.' : '';
