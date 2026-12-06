@@ -86,7 +86,7 @@
     if (ok(o.ref)) svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(o.ref)).attr('y2', y(o.ref)).style('stroke', 'var(--faint)').style('stroke-dasharray', '3 3');
     (o.refs || []).filter((r) => ok(r.v)).forEach((r) => {
       svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(r.v)).attr('y2', y(r.v)).style('stroke', r.color).style('stroke-width', 1.5).style('stroke-dasharray', r.dash || '6 4');
-      svg.append('text').attr('x', w - m.r - 4).attr('y', y(r.v) + (r.below ? 13 : -5)).attr('text-anchor', 'end').style('font-size', '11px').style('font-weight', 600).style('fill', r.color)
+      if (r.label) svg.append('text').attr('x', w - m.r - 4).attr('y', y(r.v) + (r.below ? 13 : -5)).attr('text-anchor', 'end').style('font-size', '11px').style('font-weight', 600).style('fill', r.color)
         .style('paint-order', 'stroke').style('stroke', 'var(--surface)').style('stroke-width', 3).text(r.label);
     });
     svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - 26})`)
@@ -190,7 +190,7 @@
     const g = svg.append('g');
     o.cats.forEach((c, ci) => o.groups.forEach((gr, gi) => {
       const v = o.value(c, gr); if (!ok(v)) return;
-      const color = typeof gr.color === 'function' ? gr.color(v) : gr.color;
+      const color = typeof gr.color === 'function' ? gr.color(v, c) : gr.color;
       g.append('rect').attr('x', x0(ci) + x1(gi)).attr('width', x1.bandwidth()).attr('y', Math.min(y(v), y(0))).attr('height', Math.max(1, Math.abs(y(0) - y(v)))).attr('rx', 2).style('fill', color);
       if (o.showValues && x1.bandwidth() > 26) g.append('text').attr('x', x0(ci) + x1(gi) + x1.bandwidth() / 2).attr('y', y(v) - 5).attr('text-anchor', 'middle').style('font-family', 'var(--f-mono)').text(o.valFmt(v));
     }));
@@ -272,7 +272,7 @@
   });
 
   // ---------------------------------------------------------------- router
-  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', dma: '200-DMA', results: 'Results calendar', concalls: 'Concalls', guidance: 'Guidance changes', deals: 'Bulk & block deals', fno: 'F&O positioning', mcx: 'MCX commodities', about: 'About' };
+  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', dma: '200-DMA', results: 'Results calendar', concalls: 'Concalls', guidance: 'Guidance changes', deals: 'Bulk & block deals', fno: 'F&O positioning', skew: 'Volatility skew', mcx: 'MCX commodities', about: 'About' };
   let current = null;
   function route() {
     let p = location.hash.replace('#', '');
@@ -284,6 +284,7 @@
     current = p; tipHide();
     if (p === 'concalls' && D.meta) renderConcalls();
     if (p === 'guidance' && D.meta) renderGuidance();
+    if (p === 'skew' && D.meta) renderSkew();
     const active = $('.nav a[aria-current="page"]'); if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   addEventListener('hashchange', route);
@@ -983,6 +984,102 @@
     $('#gd-foot').textContent = `How this works: an AI model reads each earnings-call transcript and picks out numeric guidance management gives for the whole company (revenue growth, revenue, EBITDA margin, profit). Each number is compared with the last earlier call that guided the same thing for the same year: higher is an upgrade, lower is a downgrade, the same (within 0.25 points) is status quo; a first mention is “New”. A company is “Mixed” when it raised one number and cut another. Most companies don’t give numeric guidance, so they don’t appear. Extraction is automatic and can misread a sentence, so open “What management said” or the transcript before relying on a number. Updated ${F.day(G.asof)}.`;
   }
 
+
+  // ---------------------------------------------------------------- Volatility skew
+  const SK_M = {
+    rr25: { name: 'Skew (25Δ put − 25Δ call)', unit: ' pts', bin: 0.25, title: 'Skew history: 25-delta put minus 25-delta call' },
+    pskew: { name: 'Put skew (25Δ put − ATM)', unit: ' pts', bin: 0.25, title: 'Put skew history: 25-delta put minus at-the-money' },
+    atm: { name: 'ATM implied vol', unit: '%', bin: 0.5, title: 'At-the-money implied volatility, 30 days' },
+  };
+  let skDone = false;
+  async function renderSkew() {
+    if (skDone) return; skDone = true;
+    let K;
+    try { K = await getJSON('skew', (D.meta && D.meta.generated) || Date.now()); } catch (e) { errMsg($('#sk-chart'), 'Skew data could not be loaded.'); return; }
+    const X = K.date.map(parseDay), n = X.length;
+    const S = { rr25: K.rr25, atm: K.atm, pskew: K.put25.map((p, i) => (ok(p) && ok(K.atm[i]) ? +(p - K.atm[i]).toFixed(2) : null)) };
+    const f2 = (v, u) => (ok(v) ? (v >= 0 || u === '%' ? '' : '−') + Math.abs(v).toFixed(2) + u : '—');
+    const pctl = (arr, v) => { const a = arr.filter(ok); return a.length ? Math.round((100 * a.filter((x) => x < v).length) / a.length) : null; };
+    const L = n - 1, yr = d3.utcYear.offset(X[L], -1), i1y = d3.bisectLeft(X.map(Number), +yr);
+    kpis($('#sk-kpis'), [
+      { k: `Skew, ${F.dayShort(K.date[L])}`, v: f2(K.rr25[L], ' pts'), cls: K.rr25[L] > d3.median(K.rr25.filter(ok)) ? 'down' : 'up', s: `higher than ${pctl(K.rr25, K.rr25[L])}% of days since ${K.date[0].slice(0, 4)}` },
+      { k: 'ATM implied vol, 30 days', v: f2(K.atm[L], '%'), s: `1-year range ${d3.min(K.atm.slice(i1y).filter(ok)).toFixed(1)}–${d3.max(K.atm.slice(i1y).filter(ok)).toFixed(1)}%` },
+      { k: '25-delta put vol', v: f2(K.put25[L], '%'), s: 'cost of downside protection' },
+      { k: '25-delta call vol', v: f2(K.call25[L], '%'), s: 'cost of upside calls' },
+    ]);
+    const metric = seg('sk-metric', () => draw());
+    let custom = null;      // {from, to} when the date inputs are used
+    const range = seg('sk-range', () => { custom = null; draw(); });
+    const freq = seg('sk-freq', () => draw());
+    const fromI = $('#sk-from'), toI = $('#sk-to');
+    fromI.min = toI.min = K.date[0]; fromI.max = toI.max = K.date[L];
+    const onDate = () => {
+      custom = { from: fromI.value || K.date[0], to: toI.value || K.date[L] };
+      $$('#sk-range button').forEach((b) => b.setAttribute('aria-pressed', 'false'));
+      draw();
+    };
+    fromI.addEventListener('change', onDate); toI.addEventListener('change', onDate);
+    // mode = middle of the most common band; the same bands as the histogram, so the purple bar is the tallest
+    const binW = (M, n) => M.bin * (n > 400 ? 2 : 1);
+    const modeOf = (vals, bw) => {
+      const c = d3.rollups(vals, (v) => v.length, (v) => Math.floor(v / bw)); if (!c.length) return null;
+      const top = d3.greatest(c, (d) => d[1]); return (top[0] + 0.5) * bw;
+    };
+    function draw() {
+      const mk = metric(), M = SK_M[mk], src = S[mk];
+      let i0 = 0, i1 = L;
+      if (custom) { i0 = d3.bisectLeft(K.date, custom.from); i1 = Math.max(i0, d3.bisectRight(K.date, custom.to) - 1); }
+      else if (+range()) i0 = d3.bisectLeft(X.map(Number), +d3.utcMonth.offset(X[L], -range()));
+      fromI.value = K.date[i0]; toI.value = K.date[i1];
+      // aggregate to weekly / monthly averages if asked
+      let xs = X.slice(i0, i1 + 1), ys = src.slice(i0, i1 + 1), fs = K.fut.slice(i0, i1 + 1);
+      const fq = freq();
+      if (fq !== 'd') {
+        const key = fq === 'w' ? d3.utcMonday.floor : d3.utcMonth.floor;
+        const g = d3.groups(xs.map((x, i) => i), (i) => +key(xs[i]));
+        const avg = (arr, idx) => { const v = idx.map((i) => arr[i]).filter(ok); return v.length ? d3.mean(v) : null; };
+        const nx = g.map(([k]) => new Date(k)); ys = g.map(([, idx]) => avg(ys, idx)); fs = g.map(([, idx]) => fs[idx[idx.length - 1]]); xs = nx;
+      }
+      const vals = ys.filter(ok), bw = binW(M, vals.length), mean = d3.mean(vals), med = d3.median(vals), mode = modeOf(vals, bw);
+      const u = M.unit, fmt = (v) => f2(v, u);
+      $('#sk-title').textContent = M.title;
+      $('#sk-pctl').textContent = `${F.day(K.date[i0])} – ${F.day(K.date[i1])}`;
+      $('#sk-legend').innerHTML = `<span><i style="background:var(--s1)"></i>${M.name}</span><span><i class="dash" style="border-color:var(--s2)"></i>Mean</span><span><i class="dash dot" style="border-color:var(--s6)"></i>Median</span><span><i class="dash" style="border-color:var(--s4)"></i>Mode</span>`;
+      const per = { d: 'days', w: 'weeks', m: 'months' }[fq];
+      $('#sk-stats').replaceChildren(
+        el('span', 'stat-mean', `Mean ${fmt(mean)}`), ' · ', el('span', 'stat-med', `Median ${fmt(med)}`), ' · ', el('span', 'stat-mode', `Mode ${fmt(mode)}`), ok(mode) ? ` (${(mode - bw / 2).toFixed(2)}–${(mode + bw / 2).toFixed(2)} band)` : '',
+        ` · range ${fmt(d3.min(vals))} to ${fmt(d3.max(vals))} · ${F.int(vals.length)} ${per}`);
+      const xf = (K.date[i1].slice(0, 4) - K.date[i0].slice(0, 4)) < 2 ? d3.utcFormat('%-d %b %y') : d3.utcFormat('%b %Y');
+      const order = [[mean, 'Mean', 'var(--s2)', '6 4'], [med, 'Median', 'var(--s6)', '2 3'], [mode, 'Mode', 'var(--s4)', '8 3 2 3']].filter((r) => ok(r[0])).sort((a, b) => b[0] - a[0]);
+      chart($('#sk-chart'), (node, w) => lineChart(node, w, {
+        height: 280, label: `${M.name} for Nifty 50 options with mean, median and mode for the period`, x: xs,
+        series: [{ name: M.name, v: ys, color: 'var(--s1)', width: fq === 'd' ? 1.2 : 1.7 }],
+        ref: mk === 'atm' ? null : 0, yFmt: (v) => v + (u === '%' ? '%' : ''), tipFmt: fmt, xFmt: xf,
+        refs: order.map(([v, , c, dash]) => ({ v, label: '', color: c, dash })),
+      }));
+      chart($('#sk-nifty'), (node, w) => lineChart(node, w, {
+        height: 150, label: 'Nifty near-month futures price, same period', x: xs, series: [{ name: 'Nifty futures', v: fs, color: 'var(--s2)', width: 1.3 }], yFmt: d3.format(',.0f'), xFmt: xf,
+      }));
+      // distribution
+      const sv = vals.slice().sort(d3.ascending);
+      const lo = Math.floor(d3.quantileSorted(sv, 0.005) / bw), hi = Math.floor(d3.quantileSorted(sv, 0.995) / bw);
+      const m = d3.rollup(vals, (v) => v.length, (v) => Math.min(hi, Math.max(lo, Math.floor(v / bw))));
+      const cats = vals.length ? d3.range(lo, hi + 1).map((b) => ({ b, n: m.get(b) || 0 })) : [];
+      const modeB = ok(mode) ? Math.min(hi, Math.max(lo, Math.floor(mode / bw))) : null;
+      const dg = bw < 1 ? (bw * 4 % 2 ? 2 : 1) : 0;
+      $('#sk-dist-note').textContent = `${per[0].toUpperCase() + per.slice(1)} in each ${bw}-point band · purple bar holds the mode · rare extremes grouped into the end bars`;
+      chart($('#sk-dist'), (node, w) => groupBars(node, w, {
+        height: 220, label: `Distribution of ${M.name} over the period`, cats,
+        catLabel: (d) => (d.b === lo && lo > Math.floor(sv[0] / bw) ? '≤' : d.b === hi && hi < Math.floor(sv[sv.length - 1] / bw) ? '≥' : '') + (d.b * bw).toFixed(dg),
+        groups: [{ key: 'n', label: per, color: (v, c) => (c.b === modeB ? 'var(--s4)' : 'var(--s1)') }], value: (d) => d.n, valFmt: F.int,
+        tipTitle: (d) => (d.b === hi && hi < Math.floor(sv[sv.length - 1] / bw) ? `${fmt(d.b * bw)} or more` : d.b === lo && lo > Math.floor(sv[0] / bw) ? `below ${fmt((d.b + 1) * bw)}` : `${fmt(d.b * bw)} to ${fmt((d.b + 1) * bw)}`),
+      }));
+      [$('#sk-chart'), $('#sk-nifty'), $('#sk-dist')].forEach(redraw);
+    }
+    draw();
+    $('#sk-foot').textContent = `How it’s calculated: from NSE’s end-of-day F&O bhavcopy, the closing price of every out-of-the-money Nifty option that traded that day is turned into an implied volatility (Black-76, using the futures price of the same expiry as the forward and a 6.5% rate). The 25-delta put, 25-delta call and at-the-money volatilities are read off each monthly expiry’s curve and interpolated to a constant 30 days. Mode is the middle of the most common band (the purple bar): bands are ${SK_M.rr25.bin} points for skew and ${SK_M.atm.bin} points for implied vol, doubled when there are more than 400 data points. Data from ${F.day(K.date[0])}; NSE’s archive does not serve files before 2016 to automated downloads. Weekly and monthly views are averages.`;
+  }
+
   // ---------------------------------------------------------------- Deals
   function renderDeals() {
     const DL = D.deals;
@@ -1246,7 +1343,7 @@
   // ---------------------------------------------------------------- About / status
   function renderAbout(meta) {
     const a = meta.asof || {};
-    const names = { market: 'Indices, breadth, sectors, F&O', rotation: 'Sector rotation', indexhist: 'Index history', highs: 'Highs scan', dma200: '200-DMA scan', calendar: 'Results calendar', concalls: 'Concall lists', guidance: 'Guidance changes', deals: 'Bulk & block deals', mcx: 'MCX volumes' };
+    const names = { market: 'Indices, breadth, sectors, F&O', rotation: 'Sector rotation', indexhist: 'Index history', highs: 'Highs scan', dma200: '200-DMA scan', calendar: 'Results calendar', concalls: 'Concall lists', guidance: 'Guidance changes', skew: 'Volatility skew', deals: 'Bulk & block deals', mcx: 'MCX volumes' };
     makeTable($('#ab-status'), [{ key: 'name', label: 'Dataset', sort: false }, { key: 'asof', label: 'Data as of', sort: false, fmt: (v) => F.day(v) }])
       .set(Object.keys(names).map((k) => ({ name: names[k], asof: a[k] })));
   }
@@ -1273,6 +1370,7 @@
     route();
     if (current === 'concalls') renderConcalls();
     if (current === 'guidance') renderGuidance();
+    if (current === 'skew') renderSkew();
     refreshLive();
   }
   boot();

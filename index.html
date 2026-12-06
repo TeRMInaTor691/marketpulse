@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/style.css?v=202612061519">
+<link rel="stylesheet" href="assets/style.css?v=202612061915">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -43,6 +43,7 @@
       <a href="#guidance">Guidance changes</a>
       <a href="#deals">Bulk &amp; block deals</a>
       <a href="#fno">F&amp;O positioning</a>
+      <a href="#skew">Volatility skew</a>
       <a href="#mcx">MCX commodities</a>
       <a href="#about">About</a>
     </nav>
@@ -451,6 +452,40 @@
   </section>
 
   <!-- ================= MCX ================= -->
+  <section class="page" data-page="skew" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Options</span>
+      <h1>Nifty 50 volatility skew</h1>
+      <p class="lede">Skew compares what option traders pay for downside protection with what they pay for upside. It is the implied volatility of a 25-delta Nifty put minus that of a 25-delta call, 30 days out. A higher skew means more fear of a fall; a skew near zero or negative means traders are chasing upside.</p>
+    </div>
+    <div class="kpis" id="sk-kpis"></div>
+    <div class="card">
+      <div class="card-head"><h2 id="sk-title">Skew history</h2><span class="note" id="sk-pctl"></span></div>
+      <div class="controls">
+        <div class="seg" id="sk-metric" role="group" aria-label="Measure">
+          <button type="button" data-v="rr25" aria-pressed="true">Skew (put − call)</button><button type="button" data-v="pskew">Put skew (put − ATM)</button><button type="button" data-v="atm">ATM implied vol</button>
+        </div>
+        <div class="seg" id="sk-range" role="group" aria-label="Period">
+          <button type="button" data-v="3">3M</button><button type="button" data-v="6">6M</button><button type="button" data-v="12">1Y</button><button type="button" data-v="36">3Y</button><button type="button" data-v="60">5Y</button><button type="button" data-v="0" aria-pressed="true">All</button>
+        </div>
+        <div class="seg" id="sk-freq" role="group" aria-label="Frequency">
+          <button type="button" data-v="d" aria-pressed="true">Daily</button><button type="button" data-v="w">Weekly</button><button type="button" data-v="m">Monthly</button>
+        </div>
+        <label class="note">From <input type="date" id="sk-from" aria-label="From date"></label>
+        <label class="note">To <input type="date" id="sk-to" aria-label="To date"></label>
+      </div>
+      <div class="legend" id="sk-legend"></div>
+      <p class="stats-line" id="sk-stats"></p>
+      <div class="chart" id="sk-chart" style="min-height:280px"></div>
+      <h3 class="sub">Nifty futures (near month), same period</h3>
+      <div class="chart" id="sk-nifty" style="min-height:150px"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>How often each level occurred</h2><span class="note" id="sk-dist-note"></span></div>
+      <div class="chart" id="sk-dist" style="min-height:220px"></div>
+    </div>
+    <p class="note" id="sk-foot"></p>
+  </section>
   <section class="page" data-page="mcx" hidden>
     <div class="page-head">
       <span class="eyebrow">MCX commodities</span>
@@ -493,6 +528,7 @@
           <li><strong>Highs scan</strong>: weekdays around 7:30 pm IST, after NSE publishes closing prices.</li>
           <li><strong>200-DMA scan</strong>: weekdays around 9:15 pm IST, from the same closing prices.</li>
           <li><strong>Results calendar and concalls</strong>: weekdays around 9:15 pm IST, from company filings listed on Screener.in.</li>
+          <li><strong>Volatility skew</strong>: weekdays around 9:15 pm IST, from NSE’s end-of-day F&amp;O bhavcopy.</li>
           <li><strong>Guidance changes</strong>: after each results season, from the earnings-call transcripts (read automatically by an AI model, so check the quoted sentence before relying on a number).</li>
           <li><strong>Bulk &amp; block deals</strong>: weekdays around 8:30 pm IST.</li>
           <li><strong>Indices, breadth, sectors, rotation, F&amp;O</strong>: weekdays around 9:00 pm IST, week to date.</li>
@@ -534,6 +570,6 @@
 <div id="tip" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
-<script src="assets/app.js?v=202612061519"></script>
+<script src="assets/app.js?v=202612061915"></script>
 </body>
 </html>
