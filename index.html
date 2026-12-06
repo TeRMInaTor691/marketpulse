@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/style.css?v=202612061244">
+<link rel="stylesheet" href="assets/style.css?v=202612061429">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -38,6 +38,8 @@
       <a href="#rotation">Sector rotation</a>
       <a href="#highs">Highs</a>
       <a href="#dma">200-DMA</a>
+      <a href="#results">Results calendar</a>
+      <a href="#concalls">Concalls</a>
       <a href="#deals">Bulk &amp; block deals</a>
       <a href="#fno">F&amp;O positioning</a>
       <a href="#mcx">MCX commodities</a>
@@ -297,6 +299,66 @@
     </div>
   </section>
 
+  <!-- ================= RESULTS CALENDAR ================= -->
+  <section class="page" data-page="results" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Results calendar</span>
+      <h1>When Nifty 500 companies report results</h1>
+      <p class="lede">Companies tell the exchanges a few days to a few weeks ahead when their board will meet to approve quarterly results, and when the earnings call will be held. This page collects those notices for every Nifty 500 company each evening.</p>
+    </div>
+    <div class="kpis" id="rc-kpis"></div>
+    <div class="card">
+      <div class="card-head"><h2>Upcoming</h2><span class="note" id="rc-up-note"></span></div>
+      <div class="controls">
+        <select id="rc-size" aria-label="Size"><option value="">All Nifty 500</option><option value="Large">Large (Nifty 100)</option><option value="Mid">Midcap 150</option><option value="Small">Smallcap 250</option></select>
+        <input type="search" id="rc-q" placeholder="Search symbol or company" aria-label="Search">
+        <span class="count" id="rc-up-count"></span>
+      </div>
+      <div id="rc-days"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Recently declared</h2><span class="note" id="rc-decl-note"></span></div>
+      <div class="controls">
+        <select id="rc-dq" aria-label="Quarter"></select>
+        <span class="count" id="rc-decl-count"></span>
+      </div>
+      <div class="tbl-wrap"><table id="rc-decl"></table></div>
+    </div>
+    <p class="note" id="rc-foot"></p>
+  </section>
+
+  <!-- ================= CONCALLS ================= -->
+  <section class="page" data-page="concalls" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Earnings calls</span>
+      <h1>Concall transcripts for Nifty 500 companies</h1>
+      <p class="lede">Every quarterly earnings call (concall) we could find for each Nifty 500 company, going back to about 2016, with links to the transcript the company filed with the stock exchange.</p>
+    </div>
+    <div class="kpis" id="cc-kpis"></div>
+    <div class="card">
+      <div class="card-head"><h2>Find a company</h2><span class="note" id="cc-note"></span></div>
+      <div class="controls">
+        <input type="search" id="cc-q" list="cc-list" placeholder="Type a symbol or company name" aria-label="Company" style="min-width:260px">
+        <datalist id="cc-list"></datalist>
+      </div>
+      <div id="cc-company"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Latest transcripts</h2><span class="note">Most recent calls across the Nifty 500</span></div>
+      <div class="controls">
+        <select id="cc-size" aria-label="Size"><option value="">All Nifty 500</option><option value="Large">Large (Nifty 100)</option><option value="Mid">Midcap 150</option><option value="Small">Smallcap 250</option></select>
+        <select id="cc-qtr" aria-label="Quarter"></select>
+        <span class="count" id="cc-count"></span>
+      </div>
+      <div class="tbl-wrap"><table id="cc-latest"></table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Coverage by year</h2><span class="note">Calls with a transcript link, by financial year</span></div>
+      <div class="chart" id="cc-years" style="min-height:220px"></div>
+    </div>
+    <p class="note">Transcripts open on BSE's website. Call lists come from Screener.in and are refreshed for about 40 companies each evening, so each company is updated at least every two weeks.</p>
+  </section>
+
   <!-- ================= DEALS ================= -->
   <section class="page" data-page="deals" hidden>
     <div class="page-head">
@@ -402,6 +464,7 @@
         <ul>
           <li><strong>Highs scan</strong>: weekdays around 7:30 pm IST, after NSE publishes closing prices.</li>
           <li><strong>200-DMA scan</strong>: weekdays around 9:15 pm IST, from the same closing prices.</li>
+          <li><strong>Results calendar and concalls</strong>: weekdays around 9:15 pm IST, from company filings listed on Screener.in.</li>
           <li><strong>Bulk &amp; block deals</strong>: weekdays around 8:30 pm IST.</li>
           <li><strong>Indices, breadth, sectors, rotation, F&amp;O</strong>: weekdays around 9:00 pm IST, week to date.</li>
           <li><strong>MCX volumes</strong>: each morning for the previous trading day.</li>
@@ -442,6 +505,6 @@
 <div id="tip" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
-<script src="assets/app.js?v=202612061244"></script>
+<script src="assets/app.js?v=202612061429"></script>
 </body>
 </html>

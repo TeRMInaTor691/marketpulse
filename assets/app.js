@@ -272,7 +272,7 @@
   });
 
   // ---------------------------------------------------------------- router
-  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', dma: '200-DMA', deals: 'Bulk & block deals', fno: 'F&O positioning', mcx: 'MCX commodities', about: 'About' };
+  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', dma: '200-DMA', results: 'Results calendar', concalls: 'Concalls', deals: 'Bulk & block deals', fno: 'F&O positioning', mcx: 'MCX commodities', about: 'About' };
   let current = null;
   function route() {
     let p = location.hash.replace('#', '');
@@ -282,6 +282,7 @@
     document.title = p === 'overview' ? 'MarketPulse — Indian markets in one place' : `${PAGES[p]} · MarketPulse`;
     if (current && current !== p) scrollTo({ top: 0 });
     current = p; tipHide();
+    if (p === 'concalls' && D.meta) renderConcalls();
     const active = $('.nav a[aria-current="page"]'); if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   addEventListener('hashchange', route);
@@ -755,6 +756,133 @@
     $('#dm-missing').textContent = ms.length ? `Not included (${ms.length}): ` + ms.map((m) => `${m.symbol} (${m.reason})`).join(', ') + '.' : '';
   }
 
+  // ---------------------------------------------------------------- Results calendar
+  const SIZE = { Large: 'Large', Mid: 'Mid', Small: 'Small' };
+  const sizeBadge = (v) => (v ? el('span', 'badge sz-' + v.toLowerCase(), SIZE[v] || v) : el('span', 'note', '—'));
+  const extLink = (href, text) => { if (!href) return el('span', 'note', '—'); const a = el('a', 'ext', text || 'Open'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
+  const dayLong = (s) => { const d = parseDay(s); return d ? d3.utcFormat('%a, %-d %b %Y')(d) : s; };
+  function renderResults() {
+    const R = D.calendar;
+    if (!R) { errMsg($('#rc-days'), 'The results calendar is not available right now.'); return; }
+    const today = R.asof, add = (n) => d3.utcFormat('%Y-%m-%d')(d3.utcDay.offset(parseDay(today), n));
+    const up = R.upcoming || [], dec = R.declared || [];
+    const when = (r) => r.date || r.call;
+    const in7 = up.filter((r) => when(r) <= add(7)).length, in30 = up.filter((r) => when(r) <= add(30)).length;
+    const qs = [...new Set(dec.map((r) => r.q))].sort((a, b) => (b.slice(4) + b[1]).localeCompare(a.slice(4) + a[1]));
+    const curQ = qs[0];
+    kpis($('#rc-kpis'), [
+      { k: 'Results meetings, next 7 days', v: F.int(in7), s: `by ${F.dayShort(add(7))}` },
+      { k: 'Results meetings, next 30 days', v: F.int(in30), s: `by ${F.dayShort(add(30))}` },
+      { k: 'Declared in the last 7 days', v: F.int(dec.filter((r) => r.date >= add(-7)).length), s: 'Nifty 500 companies' },
+      { k: curQ ? `${curQ} results declared` : 'Results declared', v: curQ ? F.int(dec.filter((r) => r.q === curQ).length) : '—', s: `of ${F.int(R.universe)} · seen since ${F.dayShort(R.tracking_since)}` },
+    ]);
+    const paintUp = () => {
+      const z = $('#rc-size').value, q = $('#rc-q').value.trim().toLowerCase();
+      const rows = up.filter((r) => (!z || r.seg === z) && (!q || r.s.toLowerCase().includes(q) || r.n.toLowerCase().includes(q)));
+      $('#rc-up-count').textContent = `${F.int(rows.length)} of ${F.int(up.length)}`;
+      const box = $('#rc-days');
+      if (!rows.length) {
+        box.replaceChildren(el('p', 'empty', up.length ? 'No companies match these filters.' : 'No upcoming result dates have been announced yet. Companies usually give 1–3 weeks’ notice, so the next season’s dates appear from late in the quarter’s last month.'));
+        return;
+      }
+      const byDay = d3.groups(rows, when);
+      box.replaceChildren(...byDay.map(([d, rs]) => {
+        const g = el('div', 'day');
+        const hd = el('div', 'day-head'); hd.append(el('h3', null, dayLong(d)), el('span', 'note', `${rs.length} ${rs.length === 1 ? 'company' : 'companies'}`));
+        const ul = el('ul', 'evlist');
+        rs.forEach((r) => {
+          const li = el('li');
+          const who = el('div', 'who'); who.append(el('strong', null, r.s), el('span', 'nm', r.n));
+          const meta = el('div', 'meta');
+          meta.append(sizeBadge(r.seg), el('span', 'note', r.sec), el('span', 'q', r.q));
+          if (r.date && r.call) meta.append(el('span', 'call', `Call ${F.dayShort(r.call)}`));
+          if (!r.date) meta.append(el('span', 'call', 'Earnings call'));
+          meta.append(extLink(r.link, 'Notice'));
+          li.append(who, meta); if (r.text) li.title = r.text;
+          ul.append(li);
+        });
+        g.append(hd, ul); return g;
+      }));
+    };
+    $('#rc-up-note').textContent = `${F.int(up.length)} ${up.length === 1 ? 'company has' : 'companies have'} announced a date · checked ${F.day(R.asof)}`;
+    ['rc-size'].forEach((id) => $('#' + id).addEventListener('change', paintUp)); $('#rc-q').addEventListener('input', paintUp);
+    paintUp();
+    const dq = $('#rc-dq'); dq.replaceChildren(...[['', 'All quarters'], ...qs.map((q) => [q, q])].map(([v, t]) => { const o = el('option', null, t); o.value = v; return o; }));
+    if (curQ) dq.value = curQ;
+    const t = makeTable($('#rc-decl'), [
+      { key: 'date', label: 'Declared', fmt: (v) => F.day(v) },
+      { key: 's', label: 'Symbol' },
+      { key: 'n', label: 'Company', wrap: true },
+      { key: 'seg', label: 'Size', fmt: (v) => sizeBadge(v) },
+      { key: 'sec', label: 'Sector', wrap: true },
+      { key: 'q', label: 'Quarter' },
+      { key: 'link', label: 'Filing', sort: false, fmt: (v) => extLink(v, 'Results') },
+    ], { sort: { key: 'date', dir: -1 }, empty: 'No results declared since tracking began.' });
+    const paintDec = () => { const rows = dec.filter((r) => !dq.value || r.q === dq.value); $('#rc-decl-count').textContent = `${F.int(rows.length)} companies`; t.set(rows); };
+    dq.addEventListener('change', paintDec); paintDec();
+    $('#rc-decl-note').textContent = 'From the results filings each company sent to the exchange';
+    $('#rc-foot').textContent = `Dates come from each company’s board-meeting and earnings-call notices to BSE/NSE as listed on Screener.in, read automatically every evening; ${F.int(R.checked)} of ${F.int(R.universe)} companies were checked in the last 3 days. Companies sometimes reschedule, so confirm with the filing (“Notice” link) before relying on a date. Tracking began on ${F.day(R.tracking_since)}, so earlier seasons are incomplete.`;
+  }
+
+  // ---------------------------------------------------------------- Concalls
+  let ccDone = false;
+  async function renderConcalls() {
+    if (ccDone) return; ccDone = true;
+    let C;
+    try { C = await getJSON('concalls', (D.meta && D.meta.generated) || Date.now()); } catch (e) { errMsg($('#cc-company'), 'Concall data could not be loaded.'); return; }
+    const url = (t) => (!t ? null : /^https?:/.test(t) ? t : C.bse + t);
+    const comps = C.companies || [];
+    const all = comps.flatMap((c) => c.calls.map(([date, q, t, rec, ppt]) => ({ s: c.s, n: c.n, seg: c.seg, sec: c.sec, date, q, t: url(t), rec, ppt, m: date ? d3.utcParse('%b %Y')(date) : null })));
+    const withT = all.filter((r) => r.t);
+    const fyOf = (q) => (q ? 'FY' + q.slice(4) : null);
+    const years = d3.rollups(withT.filter((r) => r.q), (v) => v.length, (r) => fyOf(r.q)).sort((a, b) => a[0].localeCompare(b[0])).filter(([fy]) => fy >= 'FY14');
+    kpis($('#cc-kpis'), [
+      { k: 'Companies covered', v: F.int(comps.length), s: 'Nifty 500 members with at least one call listed' },
+      { k: 'Transcripts linked', v: F.int(withT.length), s: `${F.int(all.length)} calls listed in all` },
+      (() => { const f = years.find(([, n]) => n >= 50); return { k: 'Coverage starts', v: f ? f[0] : '—', s: 'first financial year with 50+ transcripts' }; })(),
+      { k: 'Latest quarter', v: (withT.map((r) => r.q).filter(Boolean).sort((a, b) => (b.slice(4) + b[1]).localeCompare(a.slice(4) + a[1]))[0]) || '—', s: `refreshed up to ${F.dayShort(d3.max(comps, (c) => c.refreshed))}` },
+    ]);
+    chart($('#cc-years'), (node, w) => groupBars(node, w, {
+      height: 220, label: 'Number of Nifty 500 earnings-call transcripts by financial year', cats: years.map(([fy, n]) => ({ fy, n })), catLabel: (d) => d.fy,
+      groups: [{ key: 'n', label: 'Transcripts', color: 'var(--s1)' }], value: (d) => d.n, valFmt: F.int, tipTitle: (d) => d.fy,
+    }));
+    // company picker
+    const dl = $('#cc-list'); dl.replaceChildren(...comps.map((c) => { const o = el('option'); o.value = `${c.s} — ${c.n}`; return o; }));
+    const box = $('#cc-company');
+    const showCo = () => {
+      const v = $('#cc-q').value.trim().toLowerCase(); if (!v) { box.replaceChildren(el('p', 'empty', 'Pick a company to see all its calls.')); return; }
+      const sym = v.split(' — ')[0];
+      const c = comps.find((x) => x.s.toLowerCase() === sym) || comps.find((x) => x.n.toLowerCase().includes(v) || x.s.toLowerCase().startsWith(v));
+      if (!c) { box.replaceChildren(el('p', 'empty', 'No Nifty 500 company matches.')); return; }
+      const head = el('div', 'co-head'); head.append(el('h3', null, `${c.n} (${c.s})`), sizeBadge(c.seg), el('span', 'note', `${c.sec} · ${c.calls.filter((k) => k[2]).length} transcripts · list refreshed ${F.dayShort(c.refreshed)}`));
+      const tb = el('table'); const wrap = el('div', 'tbl-wrap'); wrap.append(tb);
+      makeTable(tb, [
+        { key: 'date', label: 'Call', get: (r) => r.m, fmt: (v, r) => r.date || '—' },
+        { key: 'q', label: 'Results for' },
+        { key: 't', label: 'Transcript', sort: false, fmt: (v) => extLink(v, 'Transcript') },
+        { key: 'rec', label: 'Recording', fmt: (v) => (v ? 'Yes' : '—') },
+        { key: 'ppt', label: 'Presentation', fmt: (v) => (v ? 'Yes' : '—') },
+      ], { sort: { key: 'date', dir: -1 }, empty: 'No calls listed.' }).set(all.filter((r) => r.s === c.s));
+      box.replaceChildren(head, wrap);
+    };
+    $('#cc-q').addEventListener('change', showCo); $('#cc-q').addEventListener('input', () => { if ($('#cc-q').value.includes(' — ')) showCo(); });
+    showCo();
+    $('#cc-note').textContent = `${F.int(comps.length)} companies`;
+    // latest transcripts
+    const qs = [...new Set(withT.map((r) => r.q).filter(Boolean))].sort((a, b) => (b.slice(4) + b[1]).localeCompare(a.slice(4) + a[1])).slice(0, 16);
+    const qsel = $('#cc-qtr'); qsel.replaceChildren(...qs.map((q) => { const o = el('option', null, q); o.value = q; return o; }));
+    const lt = makeTable($('#cc-latest'), [
+      { key: 'date', label: 'Call', get: (r) => r.m, fmt: (v, r) => r.date || '—' },
+      { key: 's', label: 'Symbol' },
+      { key: 'n', label: 'Company', wrap: true },
+      { key: 'seg', label: 'Size', fmt: (v) => sizeBadge(v) },
+      { key: 'sec', label: 'Sector', wrap: true },
+      { key: 't', label: 'Transcript', sort: false, fmt: (v) => extLink(v, 'Transcript') },
+    ], { sort: { key: 'date', dir: -1 }, empty: 'No transcripts for this quarter yet.' });
+    const paintL = () => { const z = $('#cc-size').value; const rows = withT.filter((r) => r.q === qsel.value && (!z || r.seg === z)); $('#cc-count').textContent = `${F.int(rows.length)} transcripts`; lt.set(rows); };
+    qsel.addEventListener('change', paintL); $('#cc-size').addEventListener('change', paintL); paintL();
+  }
+
   // ---------------------------------------------------------------- Deals
   function renderDeals() {
     const DL = D.deals;
@@ -1018,7 +1146,7 @@
   // ---------------------------------------------------------------- About / status
   function renderAbout(meta) {
     const a = meta.asof || {};
-    const names = { market: 'Indices, breadth, sectors, F&O', rotation: 'Sector rotation', indexhist: 'Index history', highs: 'Highs scan', dma200: '200-DMA scan', deals: 'Bulk & block deals', mcx: 'MCX volumes' };
+    const names = { market: 'Indices, breadth, sectors, F&O', rotation: 'Sector rotation', indexhist: 'Index history', highs: 'Highs scan', dma200: '200-DMA scan', calendar: 'Results calendar', concalls: 'Concall lists', deals: 'Bulk & block deals', mcx: 'MCX volumes' };
     makeTable($('#ab-status'), [{ key: 'name', label: 'Dataset', sort: false }, { key: 'asof', label: 'Data as of', sort: false, fmt: (v) => F.day(v) }])
       .set(Object.keys(names).map((k) => ({ name: names[k], asof: a[k] })));
   }
@@ -1029,19 +1157,21 @@
     let meta;
     try { meta = await getJSON('meta', Date.now()); }
     catch (e) { $('#loading').replaceChildren(el('p', 'err', 'Could not load market data. Check your connection and reload the page.')); return; }
+    D.meta = meta;
     const gen = new Date(meta.generated);
     const ageH = (Date.now() - gen) / 36e5;
     $('#fresh-text').textContent = `Updated ${gen.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST`;
     if (ageH > 80) $('#fresh-dot').classList.add('stale');
     $('#foot-updated').textContent = `MarketPulse · data published ${gen.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST`;
-    const names = ['market', 'rotation', 'ratios', 'indexhist', 'highs', 'dma200', 'deals', 'mcx'];
+    const names = ['market', 'rotation', 'ratios', 'indexhist', 'highs', 'dma200', 'calendar', 'deals', 'mcx'];
     const res = await Promise.allSettled(names.map((n) => getJSON(n, meta.generated)));
     res.forEach((r, i) => { if (r.status === 'fulfilled') D[names[i]] = r.value; else console.warn(r.reason); });
     $('#loading').hidden = true;
-    [renderOverview, renderMarkets, renderRotation, renderHighs, renderDma, renderDeals, renderFno, renderMcx, () => renderAbout(meta)].forEach((fn) => {
+    [renderOverview, renderMarkets, renderRotation, renderHighs, renderDma, renderResults, renderDeals, renderFno, renderMcx, () => renderAbout(meta)].forEach((fn) => {
       try { fn(); } catch (e) { console.error(fn.name, e); }
     });
     route();
+    if (current === 'concalls') renderConcalls();
     refreshLive();
   }
   boot();
