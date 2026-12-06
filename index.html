@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/style.css?v=202612061429">
+<link rel="stylesheet" href="assets/style.css?v=202612061519">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -40,6 +40,7 @@
       <a href="#dma">200-DMA</a>
       <a href="#results">Results calendar</a>
       <a href="#concalls">Concalls</a>
+      <a href="#guidance">Guidance changes</a>
       <a href="#deals">Bulk &amp; block deals</a>
       <a href="#fno">F&amp;O positioning</a>
       <a href="#mcx">MCX commodities</a>
@@ -360,6 +361,33 @@
   </section>
 
   <!-- ================= DEALS ================= -->
+  <section class="page" data-page="guidance" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Management guidance</span>
+      <h1>Guidance upgrades and downgrades</h1>
+      <p class="lede">On earnings calls, some managements give numbers for the year ahead: revenue growth, margins, profit. Each call is compared with the same company’s previous guidance for the same target, to show who raised it, who cut it and who kept it unchanged.</p>
+    </div>
+    <div class="kpis" id="gd-kpis"></div>
+    <div class="card">
+      <div class="card-head"><h2>Calls by quarter</h2><span class="note" id="gd-trend-note">Nifty 500 calls that changed or repeated guidance</span></div>
+      <div class="legend" id="gd-legend"></div>
+      <div class="chart" id="gd-trend" style="min-height:240px"></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2 id="gd-list-title">Guidance changes</h2><span class="note" id="gd-list-note"></span></div>
+      <div class="controls">
+        <select id="gd-q" aria-label="Quarter"></select>
+        <select id="gd-size" aria-label="Size"><option value="">All Nifty 500</option><option value="Large">Large (Nifty 100)</option><option value="Mid">Midcap 150</option><option value="Small">Smallcap 250</option></select>
+        <div class="seg" id="gd-v" role="group" aria-label="Change">
+          <button type="button" data-v="">All</button><button type="button" data-v="up">Upgrades</button><button type="button" data-v="down">Downgrades</button><button type="button" data-v="held">Status quo</button><button type="button" data-v="mixed">Mixed</button><button type="button" data-v="new">New</button>
+        </div>
+        <input type="search" id="gd-s" placeholder="Search symbol or company" aria-label="Search">
+        <span class="count" id="gd-count"></span>
+      </div>
+      <ul class="gdlist" id="gd-list"></ul>
+    </div>
+    <p class="note" id="gd-foot"></p>
+  </section>
   <section class="page" data-page="deals" hidden>
     <div class="page-head">
       <span class="eyebrow">Bulk &amp; block deals</span>
@@ -465,6 +493,7 @@
           <li><strong>Highs scan</strong>: weekdays around 7:30 pm IST, after NSE publishes closing prices.</li>
           <li><strong>200-DMA scan</strong>: weekdays around 9:15 pm IST, from the same closing prices.</li>
           <li><strong>Results calendar and concalls</strong>: weekdays around 9:15 pm IST, from company filings listed on Screener.in.</li>
+          <li><strong>Guidance changes</strong>: after each results season, from the earnings-call transcripts (read automatically by an AI model, so check the quoted sentence before relying on a number).</li>
           <li><strong>Bulk &amp; block deals</strong>: weekdays around 8:30 pm IST.</li>
           <li><strong>Indices, breadth, sectors, rotation, F&amp;O</strong>: weekdays around 9:00 pm IST, week to date.</li>
           <li><strong>MCX volumes</strong>: each morning for the previous trading day.</li>
@@ -505,6 +534,6 @@
 <div id="tip" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
-<script src="assets/app.js?v=202612061429"></script>
+<script src="assets/app.js?v=202612061519"></script>
 </body>
 </html>

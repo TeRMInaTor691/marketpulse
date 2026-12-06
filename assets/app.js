@@ -272,7 +272,7 @@
   });
 
   // ---------------------------------------------------------------- router
-  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', dma: '200-DMA', results: 'Results calendar', concalls: 'Concalls', deals: 'Bulk & block deals', fno: 'F&O positioning', mcx: 'MCX commodities', about: 'About' };
+  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', dma: '200-DMA', results: 'Results calendar', concalls: 'Concalls', guidance: 'Guidance changes', deals: 'Bulk & block deals', fno: 'F&O positioning', mcx: 'MCX commodities', about: 'About' };
   let current = null;
   function route() {
     let p = location.hash.replace('#', '');
@@ -283,6 +283,7 @@
     if (current && current !== p) scrollTo({ top: 0 });
     current = p; tipHide();
     if (p === 'concalls' && D.meta) renderConcalls();
+    if (p === 'guidance' && D.meta) renderGuidance();
     const active = $('.nav a[aria-current="page"]'); if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   addEventListener('hashchange', route);
@@ -883,6 +884,105 @@
     qsel.addEventListener('change', paintL); $('#cc-size').addEventListener('change', paintL); paintL();
   }
 
+
+  // ---------------------------------------------------------------- Guidance changes
+  const GV = { up: 'Upgrade', down: 'Downgrade', held: 'Status quo', mixed: 'Mixed', new: 'New guidance' };
+  const qSort = (a, b) => (a.slice(4) + a[1]).localeCompare(b.slice(4) + b[1]);
+  let gdDone = false;
+  async function renderGuidance() {
+    if (gdDone) return; gdDone = true;
+    let G;
+    try { G = await getJSON('guidance', (D.meta && D.meta.generated) || Date.now()); } catch (e) { errMsg($('#gd-list'), 'Guidance data could not be loaded.'); return; }
+    const calls = G.companies.flatMap((c) => c.calls.map((k) => ({ ...k, s: c.s, n: c.n, seg: c.seg, sec: c.sec })));
+    const quarters = [...new Set(calls.map((k) => k.q))].sort(qSort);
+    const recent = quarters.slice(-14);
+    const byQ = d3.group(calls, (k) => k.q);
+    const cnt = (q, v) => (byQ.get(q) || []).filter((k) => k.verdict === v).length;
+    const latest = [...quarters].reverse().find((q) => (byQ.get(q) || []).length >= 20) || quarters[quarters.length - 1];
+    const fyTxt = (fy) => 'FY' + String(fy).slice(2);
+    const val = (it, v) => {
+      if (v == null) return '';
+      const n = Math.abs(v) >= 100 ? F.int(v) : String(+v.toFixed(2));
+      if (it.m === 'revenue_abs' || it.m === 'pat_abs') return it.cur === 'USD' ? `$${n} mn` : `₹${n} cr`;
+      return n + (G.units[it.m] === 'bps' ? ' bps' : '%');
+    };
+    const rng = (it, lo, hi) => {
+      if (lo != null && hi == null) return val(it, lo) + '+';
+      if (lo == null) return 'up to ' + val(it, hi);
+      if (lo === hi) return val(it, lo);
+      const u = val(it, hi), unitless = u.replace(/^[₹$]/, '');
+      return (it.m.endsWith('_abs') ? val(it, lo) + '–' + unitless : String(+lo.toFixed(2)) + '–' + u);
+    };
+    const label = (it) => {
+      let t = it.m === 'ebitda_margin' && it.ebit ? 'EBIT margin' : G.labels[it.m] || it.m;
+      t += it.m === 'revenue_cagr' && it.sfy ? ` ${fyTxt(it.sfy)}–${String(it.fy).slice(2)}` : ' ' + fyTxt(it.fy);
+      if (it.basis === 'cc') t += ' (constant currency)'; else if (it.basis === 'organic') t += ' (organic)';
+      return t;
+    };
+    // KPIs for the latest full quarter
+    const tot = (byQ.get(latest) || []).length, read = (G.checked || {})[latest];
+    kpis($('#gd-kpis'), [
+      { k: `Upgrades, ${latest}`, v: F.int(cnt(latest, 'up')), cls: 'up', s: 'raised guidance on at least one number' },
+      { k: `Downgrades, ${latest}`, v: F.int(cnt(latest, 'down')), cls: 'down', s: 'cut guidance on at least one number' },
+      { k: `Status quo, ${latest}`, v: F.int(cnt(latest, 'held')), s: `kept guidance unchanged · ${F.int(cnt(latest, 'mixed'))} mixed` },
+      { k: 'Calls with number guidance', v: F.int(tot), s: read ? `of ${F.int(read)} ${latest} transcripts read · ${F.int(cnt(latest, 'new'))} first-time` : '' },
+    ]);
+    // trend
+    const groups = [{ key: 'up', label: 'Upgrades', color: 'var(--up)' }, { key: 'down', label: 'Downgrades', color: 'var(--down)' }, { key: 'held', label: 'Status quo', color: 'var(--faint)' }];
+    $('#gd-legend').replaceChildren(...groups.map((g) => { const s = el('span'); const i = el('i'); i.style.background = g.color; s.append(i, g.label); return s; }));
+    chart($('#gd-trend'), (node, w) => groupBars(node, w, {
+      height: 240, label: 'Number of Nifty 500 calls with guidance upgrades, downgrades and status quo, by quarter', cats: recent, catLabel: (q) => q.replace('FY', ' FY'),
+      groups, value: (q, g) => cnt(q, g.key), valFmt: F.int, tipTitle: (q) => `${q} · ${F.int((byQ.get(q) || []).length)} calls with guidance`,
+    }));
+    // list
+    const qsel = $('#gd-q');
+    qsel.replaceChildren(...[...quarters].reverse().map((q) => { const o = el('option', null, `${q} (${F.int((byQ.get(q) || []).length)})`); o.value = q; return o; }));
+    qsel.value = latest;
+    const order = { down: 0, up: 1, mixed: 2, held: 3, new: 4 }, sz = { Large: 0, Mid: 1, Small: 2 };
+    const verdict = seg('gd-v', () => paint());
+    const line = (it) => {
+      const li = el('li', 'gd-line');
+      const lab = el('span', 'gd-m', label(it));
+      const now = el('span', 'gd-now ' + (it.move === 'up' ? 'up' : it.move === 'down' ? 'down' : ''), rng(it, it.lo, it.hi));
+      const tag = el('span', 'gd-tag mv-' + it.move, it.move === 'held' ? 'Unchanged' : it.move === 'new' ? 'New' : it.move === 'up' ? '▲ Raised' : '▼ Cut');
+      li.append(lab);
+      if (it.prev) li.append(el('span', 'gd-prev', `${rng(it, it.prev[0], it.prev[1])} (${it.prev[2]})`), el('span', 'gd-arrow', '→'));
+      li.append(now, tag);
+      if (it.check) li.append(el('span', 'gd-check', 'big change: check quote'));
+      if (it.quote) {
+        const d = el('details', 'gd-quote'); d.append(el('summary', null, 'What management said'));
+        d.append(el('blockquote', null, `“${it.quote}”`));
+        if (it.prev && it.prev[3]) d.append(el('p', 'note', `Earlier (${it.prev[2]}): “${it.prev[3]}”`));
+        li.append(d);
+      }
+      return li;
+    };
+    const paint = () => {
+      const q = qsel.value, z = $('#gd-size').value, v = verdict(), s = $('#gd-s').value.trim().toLowerCase();
+      const all = byQ.get(q) || [];
+      const rows = all.filter((k) => (!z || k.seg === z) && (!v || k.verdict === v) && (!s || k.s.toLowerCase().includes(s) || k.n.toLowerCase().includes(s)))
+        .sort((a, b) => order[a.verdict] - order[b.verdict] || (sz[a.seg] ?? 3) - (sz[b.seg] ?? 3) || a.s.localeCompare(b.s));
+      $('#gd-count').textContent = `${F.int(rows.length)} of ${F.int(all.length)} companies`;
+      $('#gd-list-title').textContent = `Guidance changes, ${q}`;
+      const r = (G.checked || {})[q];
+      $('#gd-list-note').textContent = `${F.int(cnt(q, 'up'))} up · ${F.int(cnt(q, 'down'))} down · ${F.int(cnt(q, 'held'))} unchanged · ${F.int(cnt(q, 'mixed'))} mixed · ${F.int(cnt(q, 'new'))} new` + (r ? ` · ${F.int(r)} transcripts read` : '');
+      const ul = $('#gd-list');
+      if (!rows.length) { ul.replaceChildren(el('li', 'empty', 'No companies match these filters.')); return; }
+      ul.replaceChildren(...rows.map((k) => {
+        const li = el('li', 'gd-co');
+        const head = el('div', 'gd-head');
+        const who = el('div', 'who'); who.append(el('strong', null, k.s), el('span', 'nm', k.n));
+        const meta = el('div', 'meta'); meta.append(sizeBadge(k.seg), el('span', 'note', k.sec), el('span', 'gd-verdict v-' + k.verdict, GV[k.verdict]), el('span', 'note', k.date || ''), extLink(k.url, 'Transcript'));
+        head.append(who, meta);
+        const items = el('ul', 'gd-items'); items.append(...k.items.map(line));
+        li.append(head, items); return li;
+      }));
+    };
+    [qsel, $('#gd-size')].forEach((x) => x.addEventListener('change', paint)); $('#gd-s').addEventListener('input', paint);
+    paint();
+    $('#gd-foot').textContent = `How this works: an AI model reads each earnings-call transcript and picks out numeric guidance management gives for the whole company (revenue growth, revenue, EBITDA margin, profit). Each number is compared with the last earlier call that guided the same thing for the same year: higher is an upgrade, lower is a downgrade, the same (within 0.25 points) is status quo; a first mention is “New”. A company is “Mixed” when it raised one number and cut another. Most companies don’t give numeric guidance, so they don’t appear. Extraction is automatic and can misread a sentence, so open “What management said” or the transcript before relying on a number. Updated ${F.day(G.asof)}.`;
+  }
+
   // ---------------------------------------------------------------- Deals
   function renderDeals() {
     const DL = D.deals;
@@ -1146,7 +1246,7 @@
   // ---------------------------------------------------------------- About / status
   function renderAbout(meta) {
     const a = meta.asof || {};
-    const names = { market: 'Indices, breadth, sectors, F&O', rotation: 'Sector rotation', indexhist: 'Index history', highs: 'Highs scan', dma200: '200-DMA scan', calendar: 'Results calendar', concalls: 'Concall lists', deals: 'Bulk & block deals', mcx: 'MCX volumes' };
+    const names = { market: 'Indices, breadth, sectors, F&O', rotation: 'Sector rotation', indexhist: 'Index history', highs: 'Highs scan', dma200: '200-DMA scan', calendar: 'Results calendar', concalls: 'Concall lists', guidance: 'Guidance changes', deals: 'Bulk & block deals', mcx: 'MCX volumes' };
     makeTable($('#ab-status'), [{ key: 'name', label: 'Dataset', sort: false }, { key: 'asof', label: 'Data as of', sort: false, fmt: (v) => F.day(v) }])
       .set(Object.keys(names).map((k) => ({ name: names[k], asof: a[k] })));
   }
@@ -1172,6 +1272,7 @@
     });
     route();
     if (current === 'concalls') renderConcalls();
+    if (current === 'guidance') renderGuidance();
     refreshLive();
   }
   boot();
