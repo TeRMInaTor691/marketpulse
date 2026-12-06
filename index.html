@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>MarketPulse</title>
-<meta name="description" content="MarketPulse: one dashboard for Indian markets — indices, sector rotation, stocks near highs, bulk and block deals, F&amp;O positioning and MCX commodity volumes. Updated every trading evening.">
+<meta name="description" content="MarketPulse: one dashboard for Indian markets — indices, sector rotation, stocks near highs, stocks above and below the 200-day average, bulk and block deals, F&amp;O positioning and MCX commodity volumes. Updated every trading evening.">
 <meta property="og:title" content="MarketPulse">
 <meta property="og:description" content="Indian markets in one place: indices, sector rotation, highs, bulk and block deals, F&amp;O positioning and MCX volumes.">
 <meta name="theme-color" content="#0c1018" media="(prefers-color-scheme: dark)">
@@ -37,6 +37,7 @@
       <a href="#markets">Indices</a>
       <a href="#rotation">Sector rotation</a>
       <a href="#highs">Highs</a>
+      <a href="#dma">200-DMA</a>
       <a href="#deals">Bulk &amp; block deals</a>
       <a href="#fno">F&amp;O positioning</a>
       <a href="#mcx">MCX commodities</a>
@@ -242,6 +243,45 @@
     </div>
   </section>
 
+  <!-- ================= 200-DMA ================= -->
+  <section class="page" data-page="dma" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Trend scanner</span>
+      <h1>Nifty 500 stocks above and below their 200-day average</h1>
+      <p class="lede">The 200-day moving average (200-DMA) is the average closing price of the last 200 trading days. A stock closing above it is usually in a long-term uptrend; below it, a downtrend. The share of stocks above it is a common gauge of how broad a rally is.</p>
+    </div>
+    <div class="kpis" id="dm-kpis"></div>
+    <div class="card">
+      <div class="card-head"><h2>Share of Nifty 500 stocks above their 200-DMA</h2><span class="note">Above 50% means most stocks are in an uptrend</span></div>
+      <div class="chart" id="dm-hist" style="min-height:240px"></div>
+    </div>
+    <div class="grid g2">
+      <div class="card" id="dm-cross-card">
+        <div class="card-head"><h2>Crossed in the latest session</h2><span class="note" id="dm-cross-note"></span></div>
+        <h3 class="sub up">Moved above</h3><div class="tags" id="dm-cross-up"></div>
+        <h3 class="sub down">Fell below</h3><div class="tags" id="dm-cross-down"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>By sector</h2><span class="note">Share of each sector's stocks above the 200-DMA</span></div>
+        <div class="chart" id="dm-sec" style="min-height:300px"></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>All stocks</h2><span class="note" id="dm-asof"></span></div>
+      <div class="controls">
+        <div class="seg" id="dm-list" role="group" aria-label="List">
+          <button type="button" data-v="above" aria-pressed="true">Above 200-DMA</button><button type="button" data-v="below">Below 200-DMA</button>
+        </div>
+        <select id="dm-sector" aria-label="Sector"><option value="">All sectors</option></select>
+        <input type="search" id="dm-q" placeholder="Search symbol or company" aria-label="Search">
+        <label class="check"><input type="checkbox" id="dm-crossonly"> Crossed today only</label>
+        <span class="count" id="dm-count"></span>
+      </div>
+      <div class="tbl-wrap"><table id="dm-table"></table></div>
+      <p class="note" id="dm-missing"></p>
+    </div>
+  </section>
+
   <!-- ================= DEALS ================= -->
   <section class="page" data-page="deals" hidden>
     <div class="page-head">
@@ -346,6 +386,7 @@
         <p>Automated jobs collect the data every trading evening and publish it here. No one types the numbers by hand.</p>
         <ul>
           <li><strong>Highs scan</strong>: weekdays around 7:30 pm IST, after NSE publishes closing prices.</li>
+          <li><strong>200-DMA scan</strong>: weekdays around 9:15 pm IST, from the same closing prices.</li>
           <li><strong>Bulk &amp; block deals</strong>: weekdays around 8:30 pm IST.</li>
           <li><strong>Indices, breadth, sectors, rotation, F&amp;O</strong>: weekdays around 9:00 pm IST, week to date.</li>
           <li><strong>MCX volumes</strong>: each morning for the previous trading day.</li>
@@ -365,6 +406,7 @@
           <dt>Breadth</dt><dd>Number of stocks that rose vs fell.</dd>
           <dt>P/E percentile</dt><dd>Share of the last 5 years when the index's P/E was lower than today.</dd>
           <dt>RS-ratio / RS-momentum</dt><dd>Relative strength against the Nifty 500 and the rate of change of that strength, both centred on 100.</dd>
+          <dt>200-DMA</dt><dd>Average of the last 200 daily closes (split-adjusted). Nifty 500 members come from NSE's official list.</dd>
           <dt>Options notional</dt><dd>Contract value of options traded, not premium paid. Expiry days inflate it.</dd>
         </dl>
       </div>

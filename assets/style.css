@@ -230,3 +230,6 @@ footer { border-top: 1px solid var(--line); }
 .heat-sm .hn { font-size: 11px; font-weight: 600; }
 .heat-sm .hv { font-size: 12px; }
 #lv-range { margin-left: 4px; }
+
+.sub { font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
+.sub:first-of-type { margin-top: 4px; }

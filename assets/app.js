@@ -267,7 +267,7 @@
   });
 
   // ---------------------------------------------------------------- router
-  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', deals: 'Bulk & block deals', fno: 'F&O positioning', mcx: 'MCX commodities', about: 'About' };
+  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', dma: '200-DMA', deals: 'Bulk & block deals', fno: 'F&O positioning', mcx: 'MCX commodities', about: 'About' };
   let current = null;
   function route() {
     let p = location.hash.replace('#', '');
@@ -350,6 +350,7 @@
       { k: 'India VIX', v: F.plain(vix.level, 2), s: vix.range ? `Higher than ${Math.round(vix.range.percentile)}% of the past year` : '', href: '#fno' },
       { k: 'FII index futures, long share', v: ok(fii.end && fii.end.long_pct) ? fii.end.long_pct.toFixed(1) + '%' : '—', s: fii.prev ? `${fii.prev.long_pct.toFixed(1)}% a week earlier` : '', href: '#fno' },
       { k: 'Stocks near all-time highs', v: hl ? F.int(hl.near_ath) : '—', s: hl && hp ? `${hl.near_ath - hp.near_ath >= 0 ? '+' : '−'}${Math.abs(hl.near_ath - hp.near_ath)} vs previous scan` : '', href: '#highs' },
+      (() => { const m = D.dma200; if (!m || !m.covered) return { k: 'Nifty 500 above 200-DMA', v: '—', href: '#dma' }; const pc = (100 * m.above) / m.covered; return { k: 'Nifty 500 above 200-DMA', v: pc.toFixed(0) + '%', cls: pc >= 50 ? 'up' : 'down', s: `${F.int(m.above)} above · ${F.int(m.covered - m.above)} below`, href: '#dma' }; })(),
       { k: `Bulk + block deals, ${F.dayShort(dl.date)}`, v: ok(dv) ? '₹' + F.int(dv) + ' cr' : '—', s: `${(dl.rows || []).length} trades`, href: '#deals' },
       { k: mm ? `MCX turnover, ${F.month(mm.month)}` : 'MCX turnover', v: mm ? '₹' + F.lakh(mm.total, 1) + ' L cr' : '—', s: mm && ok(mm.mom) ? `${F.pct(mm.mom)} vs previous month` : '', href: '#mcx' },
     ]);
@@ -602,6 +603,78 @@
     ['hi-mcap', 'hi-newonly'].forEach((id) => $('#' + id).addEventListener('change', paint));
     $('#hi-q').addEventListener('input', paint);
     paint();
+  }
+
+  // ---------------------------------------------------------------- 200-DMA
+  function renderDma() {
+    const M = D.dma200;
+    if (!M || !M.rows) { errMsg($('#dm-table'), '200-DMA data is not available right now.'); return; }
+    const hist = M.history || []; const l = hist[hist.length - 1] || {}, p = hist[hist.length - 2];
+    const wk = hist[hist.length - 6];
+    const below = M.covered - M.above, pctA = M.covered ? (100 * M.above) / M.covered : null;
+    const up = M.rows.filter((r) => r.crossed && r.above), dn = M.rows.filter((r) => r.crossed && !r.above);
+    kpis($('#dm-kpis'), [
+      { k: 'Above 200-DMA', v: F.int(M.above), cls: 'up', s: `${ok(pctA) ? pctA.toFixed(1) + '%' : '—'} of ${F.int(M.covered)} stocks` },
+      { k: 'Below 200-DMA', v: F.int(below), cls: 'down', s: `${ok(pctA) ? (100 - pctA).toFixed(1) + '%' : '—'} of ${F.int(M.covered)} stocks` },
+      { k: 'Change in share above', v: p ? (l.pct - p.pct >= 0 ? '+' : '−') + Math.abs(l.pct - p.pct).toFixed(1) + ' pts' : '—', cls: p ? signCls(l.pct - p.pct) : '', s: wk ? `${(l.pct - wk.pct >= 0 ? '+' : '−') + Math.abs(l.pct - wk.pct).toFixed(1)} pts over 5 sessions` : 'vs previous session' },
+      { k: 'Crossed today', v: `${up.length} ↑ · ${dn.length} ↓`, s: `moved above · fell below on ${F.dayShort(M.asof)}` },
+    ]);
+    chart($('#dm-hist'), (node, w) => lineChart(node, w, {
+      height: 240, label: 'Percentage of Nifty 500 stocks above their 200-day moving average, by day',
+      x: hist.map((h) => parseDay(h.date)), series: [{ name: 'Above 200-DMA', v: hist.map((h) => h.pct), color: 'var(--s1)', width: 2 }],
+      ref: 50, refInDomain: true, yFmt: (v) => v + '%', tipFmt: (v) => v.toFixed(1) + '%',
+      xFmt: hist.length > 120 ? d3.utcFormat('%b %y') : d3.utcFormat('%-d %b'),
+    }));
+    const tag = (r) => { const t = el('span', 'tag', r.symbol); t.title = `${r.name} · ₹${F.inr(r.close)} · ${F.pct(r.pct, 2)} vs 200-DMA ₹${F.inr(r.dma)}`; return t; };
+    $('#dm-cross-up').replaceChildren(...(up.length ? up.sort((a, b) => b.pct - a.pct).map(tag) : [el('span', 'note', 'None')]));
+    $('#dm-cross-down').replaceChildren(...(dn.length ? dn.sort((a, b) => a.pct - b.pct).map(tag) : [el('span', 'note', 'None')]));
+    $('#dm-cross-note').textContent = `Session of ${F.day(M.asof)}`;
+
+    const sec = (M.sectors || []).filter((s) => s.total >= 3);
+    chart($('#dm-sec'), (node, w) => {
+      const rowH = 22, H = sec.length * rowH + 24;
+      const svg = svgFor(node, w, H, 'Share of stocks above their 200-day moving average by sector');
+      const lw = Math.min(170, measure(svg, sec.map((s) => s.industry)) + 10), rw = 64;
+      const x = d3.scaleLinear().domain([0, 100]).range([lw, w - rw]);
+      svg.append('line').attr('x1', x(50)).attr('x2', x(50)).attr('y1', 0).attr('y2', H - 20).style('stroke', 'var(--faint)').style('stroke-dasharray', '3 3');
+      svg.append('text').attr('class', 'axis-t').attr('x', x(50)).attr('y', H - 6).attr('text-anchor', 'middle').style('font-size', '11px').style('fill', 'var(--muted)').text('50%');
+      const g = svg.selectAll('g.r').data(sec).join('g').attr('class', 'r').attr('transform', (d, i) => `translate(0,${i * rowH})`);
+      g.append('text').attr('x', lw - 8).attr('y', rowH / 2).attr('dy', '0.35em').attr('text-anchor', 'end').style('font-size', '12px').style('fill', 'var(--ink)')
+        .text((d) => (d.industry.length > 24 ? d.industry.slice(0, 23) + '…' : d.industry));
+      g.append('rect').attr('x', x(0)).attr('y', 4).attr('height', rowH - 8).attr('width', Math.max(0, x(100) - x(0))).attr('rx', 3).style('fill', 'var(--surface-2)');
+      g.append('rect').attr('x', x(0)).attr('y', 4).attr('height', rowH - 8).attr('width', (d) => Math.max(0, x(d.pct) - x(0))).attr('rx', 3)
+        .style('fill', (d) => (d.pct >= 50 ? 'var(--up)' : 'var(--down)'));
+      g.append('text').attr('x', w - rw + 6).attr('y', rowH / 2).attr('dy', '0.35em').style('font-size', '12px').style('fill', 'var(--muted)').style('font-variant-numeric', 'tabular-nums')
+        .text((d) => `${Math.round(d.pct)}% (${d.above}/${d.total})`);
+      g.append('rect').attr('x', 0).attr('y', 0).attr('width', w).attr('height', rowH).style('fill', 'transparent')
+        .on('pointermove', (ev, d) => tipShow(ev, d.industry, [['Above 200-DMA', `${d.above} of ${d.total}`], ['Share', d.pct.toFixed(1) + '%']]))
+        .on('pointerleave', tipHide);
+    });
+
+    const sel = $('#dm-sector');
+    [...new Set(M.rows.map((r) => r.industry))].sort().forEach((s) => { const o = el('option', null, s); o.value = s; sel.append(o); });
+    $('#dm-asof').textContent = `Closes of ${F.day(M.asof)} · ${F.int(M.covered)} of ${F.int(M.universe)} Nifty 500 stocks`;
+    const list = seg('dm-list', () => paint());
+    const t = makeTable($('#dm-table'), [
+      { key: 'symbol', label: 'Symbol' },
+      { key: 'name', label: 'Company', wrap: true },
+      { key: 'industry', label: 'Sector', wrap: true },
+      { key: 'close', label: 'Close', num: true, fmt: (v) => F.inr(v) },
+      { key: 'dma', label: '200-DMA', num: true, fmt: (v) => F.inr(v) },
+      { key: 'pct', label: 'vs 200-DMA', num: true, fmt: (v) => signed(v, (x) => F.pct(x, 2)) },
+      { key: 'days', label: 'Sessions on this side', num: true, fmt: (v, r) => (r.crossed ? 'Crossed today' : F.int(v) + (r.capped ? '+' : '')) },
+    ], { sort: { key: 'pct', dir: -1 }, empty: 'No stocks match these filters.' });
+    const paint = () => {
+      const L = list() === 'above', s = sel.value, q = $('#dm-q').value.trim().toLowerCase(), co = $('#dm-crossonly').checked;
+      const all = M.rows.filter((r) => r.above === L);
+      const rows = all.filter((r) => (!s || r.industry === s) && (!co || r.crossed) && (!q || r.symbol.toLowerCase().includes(q) || String(r.name).toLowerCase().includes(q)));
+      $('#dm-count').textContent = `${F.int(rows.length)} of ${F.int(all.length)}`;
+      t.set(rows);
+    };
+    sel.addEventListener('change', paint); $('#dm-crossonly').addEventListener('change', paint); $('#dm-q').addEventListener('input', paint);
+    paint();
+    const ms = M.missing || [];
+    $('#dm-missing').textContent = ms.length ? `Not included (${ms.length}): ` + ms.map((m) => `${m.symbol} (${m.reason})`).join(', ') + '.' : '';
   }
 
   // ---------------------------------------------------------------- Deals
@@ -867,7 +940,7 @@
   // ---------------------------------------------------------------- About / status
   function renderAbout(meta) {
     const a = meta.asof || {};
-    const names = { market: 'Indices, breadth, sectors, F&O', rotation: 'Sector rotation', indexhist: 'Index history', highs: 'Highs scan', deals: 'Bulk & block deals', mcx: 'MCX volumes' };
+    const names = { market: 'Indices, breadth, sectors, F&O', rotation: 'Sector rotation', indexhist: 'Index history', highs: 'Highs scan', dma200: '200-DMA scan', deals: 'Bulk & block deals', mcx: 'MCX volumes' };
     makeTable($('#ab-status'), [{ key: 'name', label: 'Dataset', sort: false }, { key: 'asof', label: 'Data as of', sort: false, fmt: (v) => F.day(v) }])
       .set(Object.keys(names).map((k) => ({ name: names[k], asof: a[k] })));
   }
@@ -883,11 +956,11 @@
     $('#fresh-text').textContent = `Updated ${gen.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST`;
     if (ageH > 80) $('#fresh-dot').classList.add('stale');
     $('#foot-updated').textContent = `MarketPulse · data published ${gen.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST`;
-    const names = ['market', 'rotation', 'ratios', 'indexhist', 'highs', 'deals', 'mcx'];
+    const names = ['market', 'rotation', 'ratios', 'indexhist', 'highs', 'dma200', 'deals', 'mcx'];
     const res = await Promise.allSettled(names.map((n) => getJSON(n, meta.generated)));
     res.forEach((r, i) => { if (r.status === 'fulfilled') D[names[i]] = r.value; else console.warn(r.reason); });
     $('#loading').hidden = true;
-    [renderOverview, renderMarkets, renderRotation, renderHighs, renderDeals, renderFno, renderMcx, () => renderAbout(meta)].forEach((fn) => {
+    [renderOverview, renderMarkets, renderRotation, renderHighs, renderDma, renderDeals, renderFno, renderMcx, () => renderAbout(meta)].forEach((fn) => {
       try { fn(); } catch (e) { console.error(fn.name, e); }
     });
     route();
