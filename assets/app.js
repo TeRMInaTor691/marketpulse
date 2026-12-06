@@ -84,6 +84,11 @@
     const x = d3.scaleUtc().domain(d3.extent(o.x)).range([m.l, w - m.r]);
     yAxisLeft(svg, y, ticks, yf, m.l, w - m.r);
     if (ok(o.ref)) svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(o.ref)).attr('y2', y(o.ref)).style('stroke', 'var(--faint)').style('stroke-dasharray', '3 3');
+    (o.refs || []).filter((r) => ok(r.v)).forEach((r) => {
+      svg.append('line').attr('x1', m.l).attr('x2', w - m.r).attr('y1', y(r.v)).attr('y2', y(r.v)).style('stroke', r.color).style('stroke-width', 1.5).style('stroke-dasharray', r.dash || '6 4');
+      svg.append('text').attr('x', w - m.r - 4).attr('y', y(r.v) + (r.below ? 13 : -5)).attr('text-anchor', 'end').style('font-size', '11px').style('font-weight', 600).style('fill', r.color)
+        .style('paint-order', 'stroke').style('stroke', 'var(--surface)').style('stroke-width', 3).text(r.label);
+    });
     svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - 26})`)
       .call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((w - m.l) / 95))).tickFormat(o.xFmt || null).tickSizeOuter(0));
     const line = d3.line().defined(ok).x((v, i) => x(o.x[i])).y((v) => y(v));
@@ -627,10 +632,22 @@
       if (+months) { const from = d3.utcMonth.offset(allX[allX.length - 1], -months); i0 = Math.max(0, d3.bisectLeft(allX.map(Number), +from)); }
       const xs = allX.slice(i0), hs = hist.slice(i0);
       const xf = +months && +months <= 12 ? d3.utcFormat('%-d %b') : d3.utcFormat('%b %Y');
+      const pv = hs.map((h) => h.pct).filter(ok);
+      const mean = d3.mean(pv), med = d3.median(pv);
+      const label = { 3: '3 months', 12: '1 year', 36: '3 years', 60: '5 years', 0: 'since ' + (hist[0] ? hist[0].date.slice(0, 4) : '') }[months] || 'period';
+      const mb = mean >= med; // put the lower label under its line so the two don't overlap
+      $('#dm-stats').replaceChildren(
+        el('span', 'stat-mean', `Mean ${ok(mean) ? mean.toFixed(1) + '%' : '—'}`), ' · ',
+        el('span', 'stat-med', `Median ${ok(med) ? med.toFixed(1) + '%' : '—'}`),
+        ` ${+months ? 'over ' : ''}${label} (${F.int(pv.length)} sessions) · range ${ok(d3.min(pv)) ? d3.min(pv).toFixed(0) + '–' + d3.max(pv).toFixed(0) + '%' : '—'}`);
       chart($('#dm-hist'), (node, w) => lineChart(node, w, {
-        height: 260, label: 'Percentage of Nifty 500 stocks above their 200-day moving average, by day',
+        height: 260, label: `Percentage of Nifty 500 stocks above their 200-day moving average, by day, with mean ${ok(mean) ? mean.toFixed(1) : ''}% and median ${ok(med) ? med.toFixed(1) : ''}% for the period`,
         x: xs, series: [{ name: 'Above 200-DMA', v: hs.map((h) => h.pct), color: 'var(--s1)', width: 1.6 }],
         ref: 50, refInDomain: true, yFmt: (v) => v + '%', tipFmt: (v) => v.toFixed(1) + '%', xFmt: xf,
+        refs: [
+          { v: mean, label: `Mean ${ok(mean) ? mean.toFixed(1) : ''}%`, color: 'var(--s2)', below: !mb },
+          { v: med, label: `Median ${ok(med) ? med.toFixed(1) : ''}%`, color: 'var(--s3)', dash: '2 3', below: mb },
+        ],
       }));
       chart($('#dm-idx'), (node, w) => lineChart(node, w, {
         height: 150, label: 'Nifty 500 index level, same period',

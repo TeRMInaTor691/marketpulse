@@ -233,3 +233,8 @@ footer { border-top: 1px solid var(--line); }
 
 .sub { font-size: 13px; font-weight: 600; margin: 12px 0 6px; }
 .sub:first-of-type { margin-top: 4px; }
+.legend i.dash { background: none; height: 0; border-top: 2px dashed; border-radius: 0; width: 16px; }
+.legend i.dash.dot { border-top-style: dotted; }
+.stats-line { font-size: 13px; color: var(--muted); margin: 6px 0 4px; }
+.stats-line .stat-mean { color: var(--s2); font-weight: 600; }
+.stats-line .stat-med { color: var(--s3); font-weight: 600; }
