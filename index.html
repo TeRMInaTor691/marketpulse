@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/style.css?v=202612061915">
+<link rel="stylesheet" href="assets/style.css?v=202612061935">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -333,8 +333,8 @@
   <section class="page" data-page="concalls" hidden>
     <div class="page-head">
       <span class="eyebrow">Earnings calls</span>
-      <h1>Concall transcripts for Nifty 500 companies</h1>
-      <p class="lede">Every quarterly earnings call (concall) we could find for each Nifty 500 company, going back to about 2016, with links to the transcript the company filed with the stock exchange.</p>
+      <h1>Concall transcripts for Indian listed companies</h1>
+      <p class="lede">Every quarterly earnings call (concall) we could find for every company listed on NSE or BSE (about 5,400 companies; those that hold calls appear here), going back to about 2016, with links to the transcript the company filed with the stock exchange.</p>
     </div>
     <div class="kpis" id="cc-kpis"></div>
     <div class="card">
@@ -346,9 +346,9 @@
       <div id="cc-company"></div>
     </div>
     <div class="card">
-      <div class="card-head"><h2>Latest transcripts</h2><span class="note">Most recent calls across the Nifty 500</span></div>
+      <div class="card-head"><h2>Latest transcripts</h2><span class="note">Most recent calls across all listed companies</span></div>
       <div class="controls">
-        <select id="cc-size" aria-label="Size"><option value="">All Nifty 500</option><option value="Large">Large (Nifty 100)</option><option value="Mid">Midcap 150</option><option value="Small">Smallcap 250</option></select>
+        <select id="cc-size" aria-label="Size"><option value="">All listed companies</option><option value="Large">Large (Nifty 100)</option><option value="Mid">Midcap 150</option><option value="Small">Smallcap 250</option><option value="Other">Outside the Nifty 500</option></select>
         <select id="cc-qtr" aria-label="Quarter"></select>
         <span class="count" id="cc-count"></span>
       </div>
@@ -358,7 +358,7 @@
       <div class="card-head"><h2>Coverage by year</h2><span class="note">Calls with a transcript link, by financial year</span></div>
       <div class="chart" id="cc-years" style="min-height:220px"></div>
     </div>
-    <p class="note">Transcripts open on BSE's website. Call lists come from Screener.in and are refreshed for about 40 companies each evening, so each company is updated at least every two weeks.</p>
+    <p class="note">Transcripts open on BSE's website. Call lists come from Screener.in. Nifty 500 companies are refreshed about 40 a night, so each is at most two weeks old; the rest of the listed universe is refreshed after each results season.</p>
   </section>
 
   <!-- ================= DEALS ================= -->
@@ -366,11 +366,11 @@
     <div class="page-head">
       <span class="eyebrow">Management guidance</span>
       <h1>Guidance upgrades and downgrades</h1>
-      <p class="lede">On earnings calls, some managements give numbers for the year ahead: revenue growth, margins, profit. Each call is compared with the same company’s previous guidance for the same target, to show who raised it, who cut it and who kept it unchanged.</p>
+      <p class="lede">On earnings calls, some managements give numbers for the year ahead: revenue growth, margins, profit. Each call is compared with the same company’s previous guidance for the same target, to show who raised it, who cut it and who kept it unchanged. Covers every NSE/BSE-listed company that publishes call transcripts.</p>
     </div>
     <div class="kpis" id="gd-kpis"></div>
     <div class="card">
-      <div class="card-head"><h2>Calls by quarter</h2><span class="note" id="gd-trend-note">Nifty 500 calls that changed or repeated guidance</span></div>
+      <div class="card-head"><h2>Calls by quarter</h2><span class="note" id="gd-trend-note">Calls by listed companies that changed or repeated guidance</span></div>
       <div class="legend" id="gd-legend"></div>
       <div class="chart" id="gd-trend" style="min-height:240px"></div>
     </div>
@@ -378,7 +378,7 @@
       <div class="card-head"><h2 id="gd-list-title">Guidance changes</h2><span class="note" id="gd-list-note"></span></div>
       <div class="controls">
         <select id="gd-q" aria-label="Quarter"></select>
-        <select id="gd-size" aria-label="Size"><option value="">All Nifty 500</option><option value="Large">Large (Nifty 100)</option><option value="Mid">Midcap 150</option><option value="Small">Smallcap 250</option></select>
+        <select id="gd-size" aria-label="Size"><option value="">All listed companies</option><option value="Large">Large (Nifty 100)</option><option value="Mid">Midcap 150</option><option value="Small">Smallcap 250</option><option value="Other">Outside the Nifty 500</option></select>
         <div class="seg" id="gd-v" role="group" aria-label="Change">
           <button type="button" data-v="">All</button><button type="button" data-v="up">Upgrades</button><button type="button" data-v="down">Downgrades</button><button type="button" data-v="held">Status quo</button><button type="button" data-v="mixed">Mixed</button><button type="button" data-v="new">New</button>
         </div>
@@ -570,6 +570,6 @@
 <div id="tip" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
-<script src="assets/app.js?v=202612061915"></script>
+<script src="assets/app.js?v=202612061935"></script>
 </body>
 </html>

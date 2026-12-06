@@ -759,7 +759,7 @@
   }
 
   // ---------------------------------------------------------------- Results calendar
-  const SIZE = { Large: 'Large', Mid: 'Mid', Small: 'Small' };
+  const SIZE = { Large: 'Large', Mid: 'Mid', Small: 'Small', Other: 'Other' };
   const sizeBadge = (v) => (v ? el('span', 'badge sz-' + v.toLowerCase(), SIZE[v] || v) : el('span', 'note', '—'));
   const extLink = (href, text) => { if (!href) return el('span', 'note', '—'); const a = el('a', 'ext', text || 'Open'); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; return a; };
   const dayLong = (s) => { const d = parseDay(s); return d ? d3.utcFormat('%a, %-d %b %Y')(d) : s; };
@@ -839,13 +839,13 @@
     const fyOf = (q) => (q ? 'FY' + q.slice(4) : null);
     const years = d3.rollups(withT.filter((r) => r.q), (v) => v.length, (r) => fyOf(r.q)).sort((a, b) => a[0].localeCompare(b[0])).filter(([fy]) => fy >= 'FY14');
     kpis($('#cc-kpis'), [
-      { k: 'Companies covered', v: F.int(comps.length), s: 'Nifty 500 members with at least one call listed' },
+      { k: 'Companies covered', v: F.int(comps.length), s: 'listed companies with at least one call listed' },
       { k: 'Transcripts linked', v: F.int(withT.length), s: `${F.int(all.length)} calls listed in all` },
       (() => { const f = years.find(([, n]) => n >= 50); return { k: 'Coverage starts', v: f ? f[0] : '—', s: 'first financial year with 50+ transcripts' }; })(),
       { k: 'Latest quarter', v: (withT.map((r) => r.q).filter(Boolean).sort((a, b) => (b.slice(4) + b[1]).localeCompare(a.slice(4) + a[1]))[0]) || '—', s: `refreshed up to ${F.dayShort(d3.max(comps, (c) => c.refreshed))}` },
     ]);
     chart($('#cc-years'), (node, w) => groupBars(node, w, {
-      height: 220, label: 'Number of Nifty 500 earnings-call transcripts by financial year', cats: years.map(([fy, n]) => ({ fy, n })), catLabel: (d) => d.fy,
+      height: 220, label: 'Number of earnings-call transcripts by financial year, all listed companies', cats: years.map(([fy, n]) => ({ fy, n })), catLabel: (d) => d.fy,
       groups: [{ key: 'n', label: 'Transcripts', color: 'var(--s1)' }], value: (d) => d.n, valFmt: F.int, tipTitle: (d) => d.fy,
     }));
     // company picker
@@ -855,7 +855,7 @@
       const v = $('#cc-q').value.trim().toLowerCase(); if (!v) { box.replaceChildren(el('p', 'empty', 'Pick a company to see all its calls.')); return; }
       const sym = v.split(' — ')[0];
       const c = comps.find((x) => x.s.toLowerCase() === sym) || comps.find((x) => x.n.toLowerCase().includes(v) || x.s.toLowerCase().startsWith(v));
-      if (!c) { box.replaceChildren(el('p', 'empty', 'No Nifty 500 company matches.')); return; }
+      if (!c) { box.replaceChildren(el('p', 'empty', 'No listed company with earnings calls matches.')); return; }
       const head = el('div', 'co-head'); head.append(el('h3', null, `${c.n} (${c.s})`), sizeBadge(c.seg), el('span', 'note', `${c.sec} · ${c.calls.filter((k) => k[2]).length} transcripts · list refreshed ${F.dayShort(c.refreshed)}`));
       const tb = el('table'); const wrap = el('div', 'tbl-wrap'); wrap.append(tb);
       makeTable(tb, [
@@ -932,14 +932,14 @@
     const groups = [{ key: 'up', label: 'Upgrades', color: 'var(--up)' }, { key: 'down', label: 'Downgrades', color: 'var(--down)' }, { key: 'held', label: 'Status quo', color: 'var(--faint)' }];
     $('#gd-legend').replaceChildren(...groups.map((g) => { const s = el('span'); const i = el('i'); i.style.background = g.color; s.append(i, g.label); return s; }));
     chart($('#gd-trend'), (node, w) => groupBars(node, w, {
-      height: 240, label: 'Number of Nifty 500 calls with guidance upgrades, downgrades and status quo, by quarter', cats: recent, catLabel: (q) => q.replace('FY', ' FY'),
+      height: 240, label: 'Number of calls with guidance upgrades, downgrades and status quo, by quarter, all listed companies', cats: recent, catLabel: (q) => q.replace('FY', ' FY'),
       groups, value: (q, g) => cnt(q, g.key), valFmt: F.int, tipTitle: (q) => `${q} · ${F.int((byQ.get(q) || []).length)} calls with guidance`,
     }));
     // list
     const qsel = $('#gd-q');
     qsel.replaceChildren(...[...quarters].reverse().map((q) => { const o = el('option', null, `${q} (${F.int((byQ.get(q) || []).length)})`); o.value = q; return o; }));
     qsel.value = latest;
-    const order = { down: 0, up: 1, mixed: 2, held: 3, new: 4 }, sz = { Large: 0, Mid: 1, Small: 2 };
+    const order = { down: 0, up: 1, mixed: 2, held: 3, new: 4 }, sz = { Large: 0, Mid: 1, Small: 2, Other: 3 };
     const verdict = seg('gd-v', () => paint());
     const line = (it) => {
       const li = el('li', 'gd-line');
