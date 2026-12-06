@@ -253,7 +253,16 @@
     <div class="kpis" id="dm-kpis"></div>
     <div class="card">
       <div class="card-head"><h2>Share of Nifty 500 stocks above their 200-DMA</h2><span class="note">Above 50% means most stocks are in an uptrend</span></div>
-      <div class="chart" id="dm-hist" style="min-height:240px"></div>
+      <div class="controls">
+        <div class="seg" id="dm-range" role="group" aria-label="Period">
+          <button type="button" data-v="3">3M</button><button type="button" data-v="12">1Y</button><button type="button" data-v="36">3Y</button><button type="button" data-v="60" aria-pressed="true">5Y</button><button type="button" data-v="0">Since 2016</button>
+        </div>
+        <span class="count" id="dm-pctl"></span>
+      </div>
+      <div class="chart" id="dm-hist" style="min-height:260px"></div>
+      <h3 class="sub">Nifty 500 index</h3>
+      <div class="chart" id="dm-idx" style="min-height:150px"></div>
+      <p class="note" id="dm-hist-note"></p>
     </div>
     <div class="grid g2">
       <div class="card" id="dm-cross-card">

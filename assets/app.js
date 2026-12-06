@@ -609,7 +609,9 @@
   function renderDma() {
     const M = D.dma200;
     if (!M || !M.rows) { errMsg($('#dm-table'), '200-DMA data is not available right now.'); return; }
-    const hist = M.history || []; const l = hist[hist.length - 1] || {}, p = hist[hist.length - 2];
+    const Hc = M.history || {};
+    const hist = Array.isArray(Hc) ? Hc : (Hc.date || []).map((d, i) => ({ date: d, pct: Hc.pct[i], above: Hc.above[i], total: Hc.total[i], n500: Hc.n500[i] }));
+    const l = hist[hist.length - 1] || {}, p = hist[hist.length - 2];
     const wk = hist[hist.length - 6];
     const below = M.covered - M.above, pctA = M.covered ? (100 * M.above) / M.covered : null;
     const up = M.rows.filter((r) => r.crossed && r.above), dn = M.rows.filter((r) => r.crossed && !r.above);
@@ -619,12 +621,31 @@
       { k: 'Change in share above', v: p ? (l.pct - p.pct >= 0 ? '+' : '−') + Math.abs(l.pct - p.pct).toFixed(1) + ' pts' : '—', cls: p ? signCls(l.pct - p.pct) : '', s: wk ? `${(l.pct - wk.pct >= 0 ? '+' : '−') + Math.abs(l.pct - wk.pct).toFixed(1)} pts over 5 sessions` : 'vs previous session' },
       { k: 'Crossed today', v: `${up.length} ↑ · ${dn.length} ↓`, s: `moved above · fell below on ${F.dayShort(M.asof)}` },
     ]);
-    chart($('#dm-hist'), (node, w) => lineChart(node, w, {
-      height: 240, label: 'Percentage of Nifty 500 stocks above their 200-day moving average, by day',
-      x: hist.map((h) => parseDay(h.date)), series: [{ name: 'Above 200-DMA', v: hist.map((h) => h.pct), color: 'var(--s1)', width: 2 }],
-      ref: 50, refInDomain: true, yFmt: (v) => v + '%', tipFmt: (v) => v.toFixed(1) + '%',
-      xFmt: hist.length > 120 ? d3.utcFormat('%b %y') : d3.utcFormat('%-d %b'),
-    }));
+    const allX = hist.map((h) => parseDay(h.date));
+    const drawHist = (months) => {
+      let i0 = 0;
+      if (+months) { const from = d3.utcMonth.offset(allX[allX.length - 1], -months); i0 = Math.max(0, d3.bisectLeft(allX.map(Number), +from)); }
+      const xs = allX.slice(i0), hs = hist.slice(i0);
+      const xf = +months && +months <= 12 ? d3.utcFormat('%-d %b') : d3.utcFormat('%b %Y');
+      chart($('#dm-hist'), (node, w) => lineChart(node, w, {
+        height: 260, label: 'Percentage of Nifty 500 stocks above their 200-day moving average, by day',
+        x: xs, series: [{ name: 'Above 200-DMA', v: hs.map((h) => h.pct), color: 'var(--s1)', width: 1.6 }],
+        ref: 50, refInDomain: true, yFmt: (v) => v + '%', tipFmt: (v) => v.toFixed(1) + '%', xFmt: xf,
+      }));
+      chart($('#dm-idx'), (node, w) => lineChart(node, w, {
+        height: 150, label: 'Nifty 500 index level, same period',
+        x: xs, series: [{ name: 'Nifty 500', v: hs.map((h) => h.n500), color: 'var(--s2)', width: 1.4 }],
+        yFmt: d3.format(',.0f'), xFmt: xf,
+      }));
+      [$('#dm-hist'), $('#dm-idx')].forEach(redraw);
+    };
+    drawHist(seg('dm-range', drawHist)());
+    if (ok(l.pct) && hist.length > 250) {
+      const below = hist.filter((h) => h.pct < l.pct).length;
+      $('#dm-pctl').textContent = `Today's ${l.pct.toFixed(1)}% is higher than ${Math.round((100 * below) / hist.length)}% of days since ${hist[0].date.slice(0, 4)}`;
+    }
+    $('#dm-hist-note').textContent = `Daily since ${F.day(hist[0] && hist[0].date)}. Uses today's Nifty 500 members for every past date, so older readings leave out companies that have since dropped out of the index`
+      + (M.nightly_from ? `; values before ${F.day(M.nightly_from)} were rebuilt from Yahoo Finance adjusted closes and can differ from the nightly scan by about 1 point.` : '.');
     const tag = (r) => { const t = el('span', 'tag', r.symbol); t.title = `${r.name} · ₹${F.inr(r.close)} · ${F.pct(r.pct, 2)} vs 200-DMA ₹${F.inr(r.dma)}`; return t; };
     $('#dm-cross-up').replaceChildren(...(up.length ? up.sort((a, b) => b.pct - a.pct).map(tag) : [el('span', 'note', 'None')]));
     $('#dm-cross-down').replaceChildren(...(dn.length ? dn.sort((a, b) => a.pct - b.pct).map(tag) : [el('span', 'note', 'None')]));
