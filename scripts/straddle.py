@@ -8,7 +8,7 @@ Source: Angel One SmartAPI (read-only market data). Secrets come from the enviro
   ANGEL_API_KEY, ANGEL_CLIENT_ID, ANGEL_PIN, ANGEL_TOTP_SECRET
 Without them it prints SKIP and leaves LIVE_JSON unchanged except for carrying the previous straddle forward.
 """
-import base64, datetime as dt, hashlib, hmac, json, os, struct, sys, time, urllib.request
+import base64, datetime as dt, hashlib, hmac, json, os, struct, sys, time, urllib.error, urllib.request
 
 LIVE, PREV = sys.argv[1], sys.argv[2]
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -39,7 +39,10 @@ def post(path, body, key, jwt=None):
            "X-PrivateKey": key}
     if jwt:
         hdr["Authorization"] = "Bearer " + jwt
-    r = json.loads(urllib.request.urlopen(urllib.request.Request(ROOT + path, json.dumps(body).encode(), hdr), timeout=30).read())
+    try:
+        r = json.loads(urllib.request.urlopen(urllib.request.Request(ROOT + path, json.dumps(body).encode(), hdr), timeout=30).read())
+    except urllib.error.HTTPError as e:   # keep Angel's own reason (rate limit, key without historical access, ...)
+        raise RuntimeError(f"HTTP {e.code} {path.rsplit('/', 1)[-1]}: {e.read()[:200].decode('utf-8', 'replace')}") from None
     if not r.get("status"):
         raise RuntimeError(f"{path}: {r.get('errorcode')} {r.get('message')}")
     return r["data"]
