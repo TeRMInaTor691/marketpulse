@@ -59,13 +59,13 @@ def candles(key, jwt, exch, tok, frm, to):
     body = {"exchange": exch, "symboltoken": tok, "interval": "FIFTEEN_MINUTE",
             "fromdate": frm.strftime("%Y-%m-%d %H:%M"), "todate": to.strftime("%Y-%m-%d %H:%M")}
     key = os.environ.get("ANGEL_HIST_API_KEY", "").strip() or key   # Angel issues historical access on its own app key
-    for wait in (1.1, 3, 8, 20):   # Angel throttles the historical API hard ("exceeding access rate"): pace + back off
+    for wait in (2, 6, 15, 30, 60):   # Angel throttles the historical API hard: pace every call, back off when refused
         time.sleep(wait)
         try:
             d = post("/rest/secure/angelbroking/historical/v1/getCandleData", body, key, jwt) or []
             break
         except RuntimeError as e:
-            if "access rate" not in str(e) or wait == 20:
+            if not any(m in str(e) for m in ("access rate", "AB1021", "Too many")) or wait == 60:
                 raise
     return {int(dt.datetime.fromisoformat(c[0]).timestamp()): float(c[4]) for c in d}
 
