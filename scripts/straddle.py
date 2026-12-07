@@ -225,7 +225,8 @@ def main():
     DEADLINE[0] = time.time() + BUDGET_S; CALLS[0] = 0
     session = live.get("session") or dt.datetime.now(IST).date().isoformat()
     out = {}
-    for U in UNDERLYINGS:
+    k = int(time.time() // 900) % len(UNDERLYINGS)   # rotate who goes first, so every underlying gets backfill time
+    for U in UNDERLYINGS[k:] + UNDERLYINGS[:k]:
         name = U["name"]
         try:
             CALLS[0] = 0
@@ -234,7 +235,7 @@ def main():
             print(f"WARN straddle {name}: {type(e).__name__}: {e}")
             if old.get(name):
                 out[name] = dict(old[name], stale=True)
-    live["straddles"] = out
+    live["straddles"] = {U["name"]: out[U["name"]] for U in UNDERLYINGS if U["name"] in out}
     json.dump(live, open(LIVE, "w"), separators=(",", ":"))
 
 
