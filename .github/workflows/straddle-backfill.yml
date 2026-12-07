@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: straddle-backfill
   cancel-in-progress: false
@@ -22,6 +23,7 @@ jobs:
       - name: Backfill straddle history
         env:
           BACKFILL_MINUTES: '40'
+          GH_TOKEN: ${{ github.token }}
           ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
           ANGEL_CLIENT_ID: ${{ secrets.ANGEL_CLIENT_ID }}
           ANGEL_PIN: ${{ secrets.ANGEL_PIN }}

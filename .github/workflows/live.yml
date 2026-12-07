@@ -1,4 +1,5 @@
-# Refresh the "Live today" page (live.json on the 'live' branch) every 15 minutes, 09:00 IST to midnight, Mon-Fri
+# Refresh the "Live today" page (live.json on the 'live' branch) every 15 minutes, 09:00 IST to midnight, Mon-Fri.
+# Each run loops ~5h45m and then dispatches the next one (GitHub's cron alone never fired here; it stays as a backup)
 # (NSE 09:15-15:30, MCX 09:00-23:55 for the commodity straddles). GitHub may start scheduled runs a few minutes late.
 # The rest of the site is end-of-day data, published by the 21:15 IST Claude routine.
 name: Live refresh
@@ -8,22 +9,29 @@ on:
     - cron: '*/15 4-17 * * 1-5'    # 09:30-23:15 IST every 15 minutes (NSE to 15:30, MCX to 23:55)
     - cron: '0,15,30 18 * * 1-5'   # 23:30, 23:45, 00:00 IST: MCX's last prints
   workflow_dispatch:
+    inputs:
+      once:
+        description: 'One snapshot only (no loop)'
+        type: boolean
+        default: false
 permissions:
   contents: write
+  actions: write
 concurrency:
   group: live
   cancel-in-progress: false
 jobs:
   live:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 360
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 1
       - name: Build and push live.json
         env:
-          LIVE_ONCE: '1'
+          LIVE_ONCE: ${{ inputs.once && '1' || '' }}
+          GH_TOKEN: ${{ github.token }}
           ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
           ANGEL_CLIENT_ID: ${{ secrets.ANGEL_CLIENT_ID }}
           ANGEL_PIN: ${{ secrets.ANGEL_PIN }}
