@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Add live ATM straddles to live.json for every expiry up to the current monthly one: Nifty (weeklies + monthly), Bank Nifty, and MCX crude oil, gold and silver (options on futures: ATM measured against the underlying future). Stdlib only.
 
-Usage: straddle.py LIVE_JSON PREV_LIVE_JSON [HIST_JSON]     (15-minute live run; no historical-API calls)
+Usage: straddle.py LIVE_JSON PREV_LIVE_JSON [HIST_JSON [PREV_SERIES_JSON SERIES_OUT]]   (15-minute live run; no candle calls)
   LIVE_JSON       the snapshot live.py just wrote; gets a "straddles" key {NIFTY: {...}, BANKNIFTY: {...}, ...}
   PREV_LIVE_JSON  the previously published live.json; its intraday points are carried forward
   HIST_JSON       backfilled 15-minute history (straddle-hist branch), merged into each expiry's series
+  PREV_SERIES_JSON / SERIES_OUT   the lines live in their own file {NAME: {EXPIRY: series}} so live.json stays small
        straddle.py --backfill HIST_JSON                         (patient backfill job, saves progress after every strike)
 Source: Angel One SmartAPI (read-only market data). Secrets come from the environment:
   ANGEL_API_KEY, ANGEL_CLIENT_ID, ANGEL_PIN, ANGEL_TOTP_SECRET
@@ -253,6 +254,11 @@ def login():
 def main():
     live, old = load(LIVE), previous(load(PREV))
     hist = load(sys.argv[3]) if len(sys.argv) > 3 else {}
+    pser = load(sys.argv[4]) if len(sys.argv) > 4 else {}
+    for n, I in old.items():   # series published separately last time: put them back for carrying forward
+        for x in I.get("expiries", []):
+            if not x.get("series"):
+                x["series"] = (pser.get(n) or {}).get(x.get("expiry"), [])
     env = {k: os.environ.get("ANGEL_" + k, "").strip() for k in ("API_KEY", "CLIENT_ID", "PIN", "TOTP_SECRET")}
     if not all(env.values()):
         if old:
@@ -273,6 +279,10 @@ def main():
             if old.get(name):
                 out[name] = dict(old[name], stale=True)
     live["straddles"] = {U["name"]: out[U["name"]] for U in UNDERLYINGS if U["name"] in out}
+    if len(sys.argv) > 5:   # lines to their own file; live.json (polled every few minutes) keeps only the latest values
+        ser = {n: {x["expiry"]: x.pop("series", []) for x in I.get("expiries", [])} for n, I in live["straddles"].items()}
+        json.dump(ser, open(sys.argv[5], "w"), separators=(",", ":"))
+        live["straddles_series"] = "straddle_series.json"
     json.dump(live, open(LIVE, "w"), separators=(",", ":"))
 
 

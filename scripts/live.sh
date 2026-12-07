@@ -10,12 +10,17 @@ START=$(date +%s)
 push_live() {
   timeout 300 python3 -I scripts/live.py /tmp/live.json || return 1
   # Nifty ATM straddle (Angel One; skipped without its secrets). Carries today's series forward from the published live.json.
-  { git fetch -q --depth 1 origin live 2>/dev/null && git show origin/live:live.json; } > /tmp/prev_live.json 2>/dev/null || echo '{}' > /tmp/prev_live.json
+  git fetch -q --depth 1 origin live 2>/dev/null
+  git show origin/live:live.json > /tmp/prev_live.json 2>/dev/null || echo '{}' > /tmp/prev_live.json
+  git show origin/live:straddle_series.json > /tmp/prev_series.json 2>/dev/null || echo '{}' > /tmp/prev_series.json
+  rm -f /tmp/straddle_series.json
   { git fetch -q --depth 1 origin straddle-hist 2>/dev/null && git show origin/straddle-hist:hist.json; } > /tmp/hist.json 2>/dev/null || echo '{}' > /tmp/hist.json
-  timeout 300 python3 -I scripts/straddle.py /tmp/live.json /tmp/prev_live.json /tmp/hist.json
+  timeout 300 python3 -I scripts/straddle.py /tmp/live.json /tmp/prev_live.json /tmp/hist.json /tmp/prev_series.json /tmp/straddle_series.json
   local blob tree commit
   blob=$(git hash-object -w /tmp/live.json)
-  tree=$(printf '100644 blob %s\tlive.json\n' "$blob" | git mktree)
+  [[ -s /tmp/straddle_series.json ]] || cp /tmp/prev_series.json /tmp/straddle_series.json   # straddle step failed: keep last lines
+  sblob=$(git hash-object -w /tmp/straddle_series.json)
+  tree=$(printf '100644 blob %s\tlive.json\n100644 blob %s\tstraddle_series.json\n' "$blob" "$sblob" | git mktree)
   commit=$(git commit-tree "$tree" -m "live: $(date '+%Y-%m-%d %H:%M') IST")
   for i in 1 2 3; do git push -q -f origin "$commit:refs/heads/live" && return 0; sleep 5; done
   echo "WARN: push to live branch failed"; return 1

@@ -10,10 +10,8 @@
 <meta name="theme-color" content="#0c1018" media="(prefers-color-scheme: dark)">
 <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/style.css?v=202612071630">
+<link rel="stylesheet" href="assets/fonts.css?v=202612072000">
+<link rel="stylesheet" href="assets/style.css?v=202612072000">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -105,7 +103,7 @@
     <div class="page-head">
       <span class="eyebrow">Live today</span>
       <h1>Today's market, as it happens</h1>
-      <p class="lede">Refreshes every 15 minutes while NSE is open (9:15 am to 3:30 pm IST, Monday to Friday). Prices come from Yahoo Finance and run a few minutes behind the exchange.</p>
+      <p class="lede">Refreshes every 15 minutes on weekdays: NSE prices 9:15 am to 3:30 pm IST, MCX commodity straddles until midnight. Prices come from Yahoo Finance and run a few minutes behind the exchange.</p>
       <div class="live-status" id="lv-status"></div>
     </div>
 
@@ -588,7 +586,7 @@
 </footer>
 <div id="tip" hidden></div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
-<script src="assets/app.js?v=202612071630"></script>
+<script src="assets/vendor/d3.min.js?v=7.8.5"></script>
+<script src="assets/app.js?v=202612072000"></script>
 </body>
 </html>

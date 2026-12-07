@@ -292,7 +292,7 @@
   // ---------------------------------------------------------------- data
   const D = {};
   async function getJSON(name, v) {
-    const r = await fetch(`data/${name}.json?v=${encodeURIComponent(v)}`, { cache: 'no-cache' });
+    const r = await fetch(`data/${name}.json` + (v ? `?v=${encodeURIComponent(v)}` : ''));   // browser cache OK: Pages sends max-age=600
     if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
     return r.json();
   }
@@ -830,58 +830,68 @@
   let ccDone = false;
   async function renderConcalls() {
     if (ccDone) return; ccDone = true;
-    let C;
-    try { C = await getJSON('concalls', (D.meta && D.meta.generated) || Date.now()); } catch (e) { errMsg($('#cc-company'), 'Concall data could not be loaded.'); return; }
+    let C;   // small index; a quarter's transcripts and a company's calls load when picked
+    try { C = await getJSON('cc_index', D.meta && D.meta.generated); } catch (e) { errMsg($('#cc-company'), 'Concall data could not be loaded.'); return; }
+    const v = D.meta && D.meta.generated;
     const url = (t) => (!t ? null : /^https?:/.test(t) ? t : C.bse + t);
-    const comps = C.companies || [];
-    const all = comps.flatMap((c) => c.calls.map(([date, q, t, rec, ppt]) => ({ s: c.s, n: c.n, seg: c.seg, sec: c.sec, date, q, t: url(t), rec, ppt, m: date ? d3.utcParse('%b %Y')(date) : null })));
-    const withT = all.filter((r) => r.t);
-    const fyOf = (q) => (q ? 'FY' + q.slice(4) : null);
-    const years = d3.rollups(withT.filter((r) => r.q), (v) => v.length, (r) => fyOf(r.q)).sort((a, b) => a[0].localeCompare(b[0])).filter(([fy]) => fy >= 'FY14');
+    const comps = C.companies.map(([s, n, sec, seg, refreshed, nt]) => ({ s, n, sec, seg, refreshed, nt }));
+    const bySym = new Map(comps.map((c) => [c.s, c]));
+    const parseM = (date) => (date ? d3.utcParse('%b %Y')(date) : null);
     kpis($('#cc-kpis'), [
       { k: 'Companies covered', v: F.int(comps.length), s: 'listed companies with at least one call listed' },
-      { k: 'Transcripts linked', v: F.int(withT.length), s: `${F.int(all.length)} calls listed in all` },
-      (() => { const f = years.find(([, n]) => n >= 50); return { k: 'Coverage starts', v: f ? f[0] : '—', s: 'first financial year with 50+ transcripts' }; })(),
-      { k: 'Latest quarter', v: (withT.map((r) => r.q).filter(Boolean).sort((a, b) => (b.slice(4) + b[1]).localeCompare(a.slice(4) + a[1]))[0]) || '—', s: `refreshed up to ${F.dayShort(d3.max(comps, (c) => c.refreshed))}` },
+      { k: 'Transcripts linked', v: F.int(C.transcripts), s: `${F.int(C.calls)} calls listed in all` },
+      (() => { const f = C.years.find(([, n]) => n >= 50); return { k: 'Coverage starts', v: f ? f[0] : '—', s: 'first financial year with 50+ transcripts' }; })(),
+      { k: 'Latest quarter', v: (C.quarters[0] || ['—'])[0], s: `refreshed up to ${F.dayShort(C.refreshed)}` },
     ]);
     chart($('#cc-years'), (node, w) => groupBars(node, w, {
-      height: 220, label: 'Number of earnings-call transcripts by financial year, all listed companies', cats: years.map(([fy, n]) => ({ fy, n })), catLabel: (d) => d.fy,
+      height: 220, label: 'Number of earnings-call transcripts by financial year, all listed companies', cats: C.years.map(([fy, n]) => ({ fy, n })), catLabel: (d) => d.fy,
       groups: [{ key: 'n', label: 'Transcripts', color: 'var(--s1)' }], value: (d) => d.n, valFmt: F.int, tipTitle: (d) => d.fy,
     }));
-    // company picker
+    // company picker (calls come from a small per-letter file)
+    const buckets = new Map();
+    const callsOf = async (s) => { const b = s[0].toUpperCase(); if (!buckets.has(b)) buckets.set(b, getJSON('cc/c-' + b, v)); return ((await buckets.get(b)) || {})[s] || []; };
     const dl = $('#cc-list'); dl.replaceChildren(...comps.map((c) => { const o = el('option'); o.value = `${c.s} — ${c.n}`; return o; }));
     const box = $('#cc-company');
-    const showCo = () => {
-      const v = $('#cc-q').value.trim().toLowerCase(); if (!v) { box.replaceChildren(el('p', 'empty', 'Pick a company to see all its calls.')); return; }
-      const sym = v.split(' — ')[0];
-      const c = comps.find((x) => x.s.toLowerCase() === sym) || comps.find((x) => x.n.toLowerCase().includes(v) || x.s.toLowerCase().startsWith(v));
+    const showCo = async () => {
+      const q = $('#cc-q').value.trim().toLowerCase(); if (!q) { box.replaceChildren(el('p', 'empty', 'Pick a company to see all its calls.')); return; }
+      const sym = q.split(' — ')[0];
+      const c = comps.find((x) => x.s.toLowerCase() === sym) || comps.find((x) => x.n.toLowerCase().includes(q) || x.s.toLowerCase().startsWith(q));
       if (!c) { box.replaceChildren(el('p', 'empty', 'No listed company with earnings calls matches.')); return; }
-      const head = el('div', 'co-head'); head.append(el('h3', null, `${c.n} (${c.s})`), sizeBadge(c.seg), el('span', 'note', `${c.sec} · ${c.calls.filter((k) => k[2]).length} transcripts · list refreshed ${F.dayShort(c.refreshed)}`));
+      box.replaceChildren(el('p', 'empty', 'Loading…'));
+      let calls; try { calls = await callsOf(c.s); } catch (e) { errMsg(box, 'Could not load this company’s calls.'); return; }
+      const head = el('div', 'co-head'); head.append(el('h3', null, `${c.n} (${c.s})`), sizeBadge(c.seg), el('span', 'note', `${c.sec} · ${c.nt} transcripts · list refreshed ${F.dayShort(c.refreshed)}`));
       const tb = el('table'); const wrap = el('div', 'tbl-wrap'); wrap.append(tb);
       makeTable(tb, [
-        { key: 'date', label: 'Call', get: (r) => r.m, fmt: (v, r) => r.date || '—' },
+        { key: 'date', label: 'Call', get: (r) => r.m, fmt: (x, r) => r.date || '—' },
         { key: 'q', label: 'Results for' },
-        { key: 't', label: 'Transcript', sort: false, fmt: (v) => extLink(v, 'Transcript') },
-        { key: 'rec', label: 'Recording', fmt: (v) => (v ? 'Yes' : '—') },
-        { key: 'ppt', label: 'Presentation', fmt: (v) => (v ? 'Yes' : '—') },
-      ], { sort: { key: 'date', dir: -1 }, empty: 'No calls listed.' }).set(all.filter((r) => r.s === c.s));
+        { key: 't', label: 'Transcript', sort: false, fmt: (x) => extLink(x, 'Transcript') },
+        { key: 'rec', label: 'Recording', fmt: (x) => (x ? 'Yes' : '—') },
+        { key: 'ppt', label: 'Presentation', fmt: (x) => (x ? 'Yes' : '—') },
+      ], { sort: { key: 'date', dir: -1 }, empty: 'No calls listed.' }).set(calls.map(([date, q2, t, rec, ppt]) => ({ date, q: q2, t: url(t), rec, ppt, m: parseM(date) })));
       box.replaceChildren(head, wrap);
     };
     $('#cc-q').addEventListener('change', showCo); $('#cc-q').addEventListener('input', () => { if ($('#cc-q').value.includes(' — ')) showCo(); });
     showCo();
     $('#cc-note').textContent = `${F.int(comps.length)} companies`;
-    // latest transcripts
-    const qs = [...new Set(withT.map((r) => r.q).filter(Boolean))].sort((a, b) => (b.slice(4) + b[1]).localeCompare(a.slice(4) + a[1])).slice(0, 16);
-    const qsel = $('#cc-qtr'); qsel.replaceChildren(...qs.map((q) => { const o = el('option', null, q); o.value = q; return o; }));
+    // latest transcripts (one small file per quarter)
+    const qsel = $('#cc-qtr'); qsel.replaceChildren(...C.quarters.map(([q]) => { const o = el('option', null, q); o.value = q; return o; }));
     const lt = makeTable($('#cc-latest'), [
-      { key: 'date', label: 'Call', get: (r) => r.m, fmt: (v, r) => r.date || '—' },
+      { key: 'date', label: 'Call', get: (r) => r.m, fmt: (x, r) => r.date || '—' },
       { key: 's', label: 'Symbol' },
       { key: 'n', label: 'Company', wrap: true },
-      { key: 'seg', label: 'Size', fmt: (v) => sizeBadge(v) },
+      { key: 'seg', label: 'Size', fmt: (x) => sizeBadge(x) },
       { key: 'sec', label: 'Sector', wrap: true },
-      { key: 't', label: 'Transcript', sort: false, fmt: (v) => extLink(v, 'Transcript') },
+      { key: 't', label: 'Transcript', sort: false, fmt: (x) => extLink(x, 'Transcript') },
     ], { sort: { key: 'date', dir: -1 }, empty: 'No transcripts for this quarter yet.' });
-    const paintL = () => { const z = $('#cc-size').value; const rows = withT.filter((r) => r.q === qsel.value && (!z || r.seg === z)); $('#cc-count').textContent = `${F.int(rows.length)} transcripts`; lt.set(rows); };
+    const qfiles = new Map();
+    const paintL = async () => {
+      const q = qsel.value, z = $('#cc-size').value;
+      if (!qfiles.has(q)) qfiles.set(q, getJSON('cc/q-' + q, v).then((rows) => rows.map(([s2, date, t]) => { const c = bySym.get(s2) || { n: s2 }; return { s: s2, n: c.n, seg: c.seg, sec: c.sec, date, t: url(t), m: parseM(date) }; })));
+      let rows; try { rows = await qfiles.get(q); } catch (e) { rows = []; }
+      if (qsel.value !== q) return;
+      rows = rows.filter((r) => !z || r.seg === z);
+      $('#cc-count').textContent = `${F.int(rows.length)} transcripts`; lt.set(rows);
+    };
     qsel.addEventListener('change', paintL); $('#cc-size').addEventListener('change', paintL); paintL();
   }
 
@@ -892,14 +902,15 @@
   let gdDone = false;
   async function renderGuidance() {
     if (gdDone) return; gdDone = true;
-    let G;
-    try { G = await getJSON('guidance', (D.meta && D.meta.generated) || Date.now()); } catch (e) { errMsg($('#gd-list'), 'Guidance data could not be loaded.'); return; }
-    const calls = G.companies.flatMap((c) => c.calls.map((k) => ({ ...k, s: c.s, n: c.n, seg: c.seg, sec: c.sec })));
-    const quarters = [...new Set(calls.map((k) => k.q))].sort(qSort);
+    let G;   // small index with per-quarter counts; each quarter's calls load when picked
+    try { G = await getJSON('gd_index', D.meta && D.meta.generated); } catch (e) { errMsg($('#gd-list'), 'Guidance data could not be loaded.'); return; }
+    const quarters = Object.keys(G.quarters).sort(qSort);
     const recent = quarters.slice(-14);
-    const byQ = d3.group(calls, (k) => k.q);
-    const cnt = (q, v) => (byQ.get(q) || []).filter((k) => k.verdict === v).length;
-    const latest = [...quarters].reverse().find((q) => (byQ.get(q) || []).length >= 20) || quarters[quarters.length - 1];
+    const total = (q) => (G.quarters[q] || {}).total || 0;
+    const cnt = (q, v) => (G.quarters[q] || {})[v] || 0;
+    const qcache = new Map();
+    const loadQ = (q) => { if (!qcache.has(q)) qcache.set(q, getJSON('gd/' + q, D.meta && D.meta.generated).catch(() => [])); return qcache.get(q); };
+    const latest = [...quarters].reverse().find((q) => total(q) >= 20) || quarters[quarters.length - 1];
     const fyTxt = (fy) => 'FY' + String(fy).slice(2);
     const val = (it, v) => {
       if (v == null) return '';
@@ -921,7 +932,7 @@
       return t;
     };
     // KPIs for the latest full quarter
-    const tot = (byQ.get(latest) || []).length, read = (G.checked || {})[latest];
+    const tot = total(latest), read = (G.checked || {})[latest];
     kpis($('#gd-kpis'), [
       { k: `Upgrades, ${latest}`, v: F.int(cnt(latest, 'up')), cls: 'up', s: 'raised guidance on at least one number' },
       { k: `Downgrades, ${latest}`, v: F.int(cnt(latest, 'down')), cls: 'down', s: 'cut guidance on at least one number' },
@@ -933,11 +944,11 @@
     $('#gd-legend').replaceChildren(...groups.map((g) => { const s = el('span'); const i = el('i'); i.style.background = g.color; s.append(i, g.label); return s; }));
     chart($('#gd-trend'), (node, w) => groupBars(node, w, {
       height: 240, label: 'Number of calls with guidance upgrades, downgrades and status quo, by quarter, all listed companies', cats: recent, catLabel: (q) => q.replace('FY', ' FY'),
-      groups, value: (q, g) => cnt(q, g.key), valFmt: F.int, tipTitle: (q) => `${q} · ${F.int((byQ.get(q) || []).length)} calls with guidance`,
+      groups, value: (q, g) => cnt(q, g.key), valFmt: F.int, tipTitle: (q) => `${q} · ${F.int(total(q))} calls with guidance`,
     }));
     // list
     const qsel = $('#gd-q');
-    qsel.replaceChildren(...[...quarters].reverse().map((q) => { const o = el('option', null, `${q} (${F.int((byQ.get(q) || []).length)})`); o.value = q; return o; }));
+    qsel.replaceChildren(...[...quarters].reverse().map((q) => { const o = el('option', null, `${q} (${F.int(total(q))})`); o.value = q; return o; }));
     qsel.value = latest;
     const order = { down: 0, up: 1, mixed: 2, held: 3, new: 4 }, sz = { Large: 0, Mid: 1, Small: 2, Other: 3 };
     const verdict = seg('gd-v', () => paint());
@@ -958,9 +969,10 @@
       }
       return li;
     };
-    const paint = () => {
+    const paint = async () => {
       const q = qsel.value, z = $('#gd-size').value, v = verdict(), s = $('#gd-s').value.trim().toLowerCase();
-      const all = byQ.get(q) || [];
+      const all = await loadQ(q);
+      if (qsel.value !== q) return;
       const rows = all.filter((k) => (!z || k.seg === z) && (!v || k.verdict === v) && (!s || k.s.toLowerCase().includes(s) || k.n.toLowerCase().includes(s)))
         .sort((a, b) => order[a.verdict] - order[b.verdict] || (sz[a.seg] ?? 3) - (sz[b.seg] ?? 3) || a.s.localeCompare(b.s));
       $('#gd-count').textContent = `${F.int(rows.length)} of ${F.int(all.length)} companies`;
@@ -1233,7 +1245,6 @@
 
   // ---------------------------------------------------------------- LIVE (intraday snapshot, refreshed every 5 minutes)
   const LIVE_URLS = [
-    ['https://api.github.com/repos/TeRMInaTor691/marketpulse/contents/live.json?ref=live', { headers: { Accept: 'application/vnd.github.raw+json' } }],
     ['https://raw.githubusercontent.com/TeRMInaTor691/marketpulse/live/live.json', {}],
     ['data/live.json', {}],
   ];
@@ -1337,7 +1348,7 @@
       $$('#lv-st-tbl tbody tr').forEach((tr, k) => { tr.style.cursor = 'pointer'; if (E[k].expiry === stExp) tr.style.fontWeight = '600';
         tr.addEventListener('click', () => { stExp = E[k].expiry; paintStraddle(); }); });
       chart($('#lv-st-chart'), (node, w) => {
-        const S = X.series || [];
+        const S = X.series || ((D.liveSeries || {})[stPick] || {})[X.expiry] || [];
         if (!S.length) { node.replaceChildren(el('p', 'empty', 'No straddle prices yet for this expiry.')); return; }
         // trading-time axis: each session (NSE 09:15-15:30, MCX 09:00-23:55) laid end to end, nights and weekends squeezed out
         const ist = (t) => new Date(t * 1000 + IST_MS);
@@ -1401,9 +1412,15 @@
       heat.append(t);
     });
   }
+  const LIVE_RAW = 'https://raw.githubusercontent.com/TeRMInaTor691/marketpulse/live/';
   async function refreshLive() {
     const L = await fetchLive();
-    if (L && (!D.live || L.updated !== D.live.updated)) { D.live = L; try { renderLive(); } catch (e) { console.error('renderLive', e); } }
+    if (L && (!D.live || L.updated !== D.live.updated)) {
+      if (L.straddles_series) {   // straddle lines live in their own file: fetched only when live.json has changed
+        try { const r = await fetch(LIVE_RAW + L.straddles_series + '?t=' + encodeURIComponent(L.updated), { cache: 'no-store' }); if (r.ok) D.liveSeries = await r.json(); } catch (e) { /* keep the last lines */ }
+      }
+      D.live = L; try { renderLive(); } catch (e) { console.error('renderLive', e); }
+    }
     else if (!L && !D.live) { try { renderLive(); } catch (e) { /* nothing */ } }
   }
   setInterval(() => { if (!document.hidden) refreshLive(); }, 60 * 1000 * 2.5);
@@ -1421,6 +1438,8 @@
   async function boot() {
     route();
     let meta;
+    const names = ['market', 'rotation', 'ratios', 'indexhist', 'highs', 'dma200', 'calendar', 'deals', 'mcx'];
+    const pending = names.map((n) => getJSON(n));   // start every download at once instead of waiting for meta.json
     try { meta = await getJSON('meta', Date.now()); }
     catch (e) { $('#loading').replaceChildren(el('p', 'err', 'Could not load market data. Check your connection and reload the page.')); return; }
     D.meta = meta;
@@ -1429,8 +1448,7 @@
     $('#fresh-text').textContent = `Updated ${gen.toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', timeZone: 'Asia/Kolkata' })} IST`;
     if (ageH > 80) $('#fresh-dot').classList.add('stale');
     $('#foot-updated').textContent = `MarketPulse · data published ${gen.toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' })} IST`;
-    const names = ['market', 'rotation', 'ratios', 'indexhist', 'highs', 'dma200', 'calendar', 'deals', 'mcx'];
-    const res = await Promise.allSettled(names.map((n) => getJSON(n, meta.generated)));
+    const res = await Promise.allSettled(pending);
     res.forEach((r, i) => { if (r.status === 'fulfilled') D[names[i]] = r.value; else console.warn(r.reason); });
     $('#loading').hidden = true;
     [renderOverview, renderMarkets, renderRotation, renderHighs, renderDma, renderResults, renderDeals, renderFno, renderMcx, () => renderAbout(meta)].forEach((fn) => {
