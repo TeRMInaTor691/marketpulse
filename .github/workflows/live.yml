@@ -1,0 +1,27 @@
+# Refresh the "Live today" page (live.json on the 'live' branch) every 15 minutes in NSE market hours.
+# 09:15-15:30 IST = 03:45-10:00 UTC, Mon-Fri. GitHub may start scheduled runs a few minutes late.
+# The rest of the site is end-of-day data, published by the 21:15 IST Claude routine.
+name: Live refresh
+on:
+  schedule:
+    - cron: '45 3 * * 1-5'
+    - cron: '*/15 4-9 * * 1-5'
+    - cron: '0 10 * * 1-5'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: live
+  cancel-in-progress: false
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Build and push live.json
+        env:
+          LIVE_ONCE: '1'
+        run: bash scripts/live.sh

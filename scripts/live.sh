@@ -19,6 +19,7 @@ push_live() {
 in_market() { local d hm; d=$(date +%u); hm=$((10#$(date +%H%M))); [[ $d -le 5 && $hm -ge 910 && $hm -le 1540 ]]; }
 
 push_live
+[[ "${LIVE_ONCE:-}" == 1 ]] && { echo "done"; exit 0; }   # GitHub Actions: one snapshot per scheduled run
 while in_market && (( $(date +%s) - START < 190 * 60 )); do
   now=$(date +%s); sleep $(( 300 - (now % 300) + 20 ))   # wake 20 s after each 5-minute mark
   in_market || break
