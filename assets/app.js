@@ -1148,15 +1148,15 @@
   // ---------------------------------------------------------------- F&O
   function renderFno() {
     const M = D.market || {}; const oi = M.fii_oi; const vix = M.vix || {};
-    if (!oi) { errMsg($('#fo-long'), 'Participant data is not available right now.'); }
+    if (!oi || !['FII', 'DII', 'Client', 'Pro'].some((k) => oi[k] && oi[k].end)) { errMsg($('#fo-long'), 'Participant data for the latest session is not available yet (NSE publishes it in the evening).'); }
     else {
       const parts = ['FII', 'DII', 'Client', 'Pro'].filter((k) => oi[k] && oi[k].end);
       const label = { FII: 'FIIs', DII: 'DIIs', Client: 'Retail & clients', Pro: 'Proprietary' };
       const f = oi.FII || {};
       kpis($('#fo-kpis'), [
-        { k: 'FII long share', v: f.end ? f.end.long_pct.toFixed(1) + '%' : '—', cls: f.end && f.end.long_pct < 50 ? 'down' : 'up', s: f.prev ? `${F.pct(f.end.long_pct - f.prev.long_pct)} pts vs ${F.dayShort(f.prev.date)}` : '' },
+        { k: 'FII long share', v: f.end ? f.end.long_pct.toFixed(1) + '%' : '—', cls: f.end && f.end.long_pct < 50 ? 'down' : 'up', s: f.prev && f.end ? `${F.pct(f.end.long_pct - f.prev.long_pct)} pts vs ${F.dayShort(f.prev.date)}` : '' },
         { k: 'FII net index futures', v: f.end ? F.int(f.end.net) : '—', cls: signCls(f.end && f.end.net), s: 'contracts' },
-        { k: 'Client long share', v: oi.Client ? oi.Client.end.long_pct.toFixed(1) + '%' : '—', s: oi.Client && oi.Client.prev ? `${oi.Client.prev.long_pct.toFixed(1)}% a week earlier` : '' },
+        { k: 'Client long share', v: oi.Client && oi.Client.end ? oi.Client.end.long_pct.toFixed(1) + '%' : '—', s: oi.Client && oi.Client.prev ? `${oi.Client.prev.long_pct.toFixed(1)}% a week earlier` : '' },
         { k: 'India VIX', v: F.plain(vix.level, 2), s: ok(vix.change_1d_pct) ? `${F.pct(vix.change_1d_pct)} on the day` : '' },
       ]);
       $('#fo-dates').textContent = f.end ? `${F.dayShort(f.prev && f.prev.date)} vs ${F.day(f.end.date)}` : '';

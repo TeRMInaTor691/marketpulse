@@ -6,7 +6,7 @@
   box.className = 'pv-switch';
   box.setAttribute('role', 'navigation');
   box.setAttribute('aria-label', 'Design previews');
-  const items = [['terminal', 'Terminal'], ['glass', 'Glass'], ['editorial', 'Editorial'], ['', 'Current site']];
+  const items = [['classic', 'Classic'], ['terminal', 'Terminal'], ['glass', 'Glass'], ['editorial', 'Editorial'], ['', 'Live site']];
   const lab = document.createElement('span'); lab.textContent = 'Preview'; box.append(lab);
   items.forEach(([k, t]) => {
     const a = document.createElement('a');
