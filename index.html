@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/style.css?v=202612061935">
+<link rel="stylesheet" href="assets/style.css?v=202612071300">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -105,7 +105,7 @@
     <div class="page-head">
       <span class="eyebrow">Live today</span>
       <h1>Today's market, as it happens</h1>
-      <p class="lede">Refreshes every 5 minutes while NSE is open (9:15 am to 3:30 pm IST, Monday to Friday) and every hour after the close. Prices come from Yahoo Finance and run a few minutes behind the exchange.</p>
+      <p class="lede">Refreshes every 15 minutes while NSE is open (9:15 am to 3:30 pm IST, Monday to Friday). Prices come from Yahoo Finance and run a few minutes behind the exchange.</p>
       <div class="live-status" id="lv-status"></div>
     </div>
 
@@ -120,6 +120,13 @@
       </div>
       <div class="hero-figure"><span class="big" id="lv-last"></span><span class="chg" id="lv-chg"></span><span class="note" id="lv-range"></span></div>
       <div class="chart" id="lv-chart" style="min-height:260px"></div>
+    </div>
+
+    <div class="card" id="lv-st-card" hidden>
+      <div class="card-head"><h2>Nifty ATM straddle</h2><span class="note" id="lv-st-note"></span></div>
+      <div class="hero-figure"><span class="big" id="lv-st-val"></span><span class="chg" id="lv-st-chg"></span><span class="note" id="lv-st-legs"></span></div>
+      <div class="chart" id="lv-st-chart" style="min-height:220px"></div>
+      <p class="note">At-the-money call + put of the nearest weekly expiry: the strike closest to Nifty at each update, so the strike can change during the day. Last traded prices from Angel One, every 15 minutes in market hours. Not investment advice.</p>
     </div>
 
     <div class="kpis" id="lv-kpis"></div>
@@ -570,6 +577,6 @@
 <div id="tip" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
-<script src="assets/app.js?v=202612061935"></script>
+<script src="assets/app.js?v=202612071300"></script>
 </body>
 </html>

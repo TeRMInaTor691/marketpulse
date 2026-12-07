@@ -1261,7 +1261,7 @@
     const sess = L.session ? F.day(L.session) : '';
     const pill = (open) => { const p = el('span', 'live-pill' + (open ? '' : ' closed')); p.append(el('span', 'dot'), open ? 'Market open' : 'Market closed'); return p; };
     $('#lv-status').replaceChildren(pill(L.market_open),
-      el('span', '', L.market_open ? `Updated ${upd} IST · next update in about 5 minutes` : `Last session ${sess}${L.last_trade ? ', last trade ' + istFmt(L.last_trade, { hour: 'numeric', minute: '2-digit' }) + ' IST' : ''} · checked ${istFmt(L.updated, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST`));
+      el('span', '', L.market_open ? `Updated ${upd} IST · next update in about 15 minutes` : `Last session ${sess}${L.last_trade ? ', last trade ' + istFmt(L.last_trade, { hour: 'numeric', minute: '2-digit' }) + ' IST' : ''} · checked ${istFmt(L.updated, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST`));
 
     // overview strip
     const bar = $('#ov-live'); bar.hidden = false; bar.replaceChildren(pill(L.market_open));
@@ -1295,6 +1295,28 @@
     });
     if (!$('#lv-pick').dataset.bound) { $('#lv-pick').dataset.bound = '1'; seg('lv-pick', (v) => { livePick = v; paintMain(); }); }
     paintMain();
+
+    // Nifty ATM straddle (Angel One)
+    const X = L.straddle; $('#lv-st-card').hidden = !X;
+    if (X) {
+      $('#lv-st-val').textContent = '₹' + F.inr(X.value);
+      const c2 = $('#lv-st-chg'); const dX = ok(X.prev_close) ? X.value - X.prev_close : null;
+      c2.textContent = dX == null ? '' : `${dX >= 0 ? '+' : '−'}${F.inr(Math.abs(dX))} (${F.pct(dX / X.prev_close * 100, 1)})`;
+      c2.className = 'chg ' + signCls(dX);
+      $('#lv-st-legs').textContent = `vs previous close ₹${ok(X.prev_close) ? F.inr(X.prev_close) : '—'} · ${F.inr(X.strike, 0)} CE ₹${F.inr(X.ce)} + PE ₹${F.inr(X.pe)} · ${X.pct_spot.toFixed(2)}% of Nifty ${F.inr(X.spot)}`;
+      $('#lv-st-note').textContent = `Expiry ${F.day(X.expiry)} · ${X.dte === 0 ? 'expiry day' : X.dte + (X.dte === 1 ? ' day' : ' days') + ' left'} · ${X.stale ? 'last good ' : ''}${istFmt(X.updated, { hour: 'numeric', minute: '2-digit' })} IST`;
+      chart($('#lv-st-chart'), (node, w) => {
+        const S = X.series || [];
+        if (!S.length) { node.replaceChildren(el('p', 'empty', 'No straddle prices yet for this session.')); return; }
+        const xs = S.map((p) => new Date(p[0] * 1000 + IST_MS));
+        const day = new Date(Math.floor(+xs[0] / 864e5) * 864e5);
+        lineChart(node, w, {
+          height: 220, label: 'Nifty ATM straddle intraday', x: [new Date(+day + 9.25 * 36e5), ...xs, new Date(+day + 15.5 * 36e5)], ref: X.prev_close,
+          series: [{ name: 'ATM straddle', color: 'var(--accent)', width: 2.2, v: [null, ...S.map((p) => p[1]), null] }],
+          refInDomain: true, yFmt: d3.format(',.0f'), xFmt: d3.utcFormat('%H:%M'), tipX: (d) => d3.utcFormat('%H:%M IST')(d), tipFmt: (v) => '₹' + F.inr(v),
+        });
+      });
+    }
 
     // KPI tiles: broad, VIX, global
     const tile = (n, d = 2, href) => { const q = liveIdx(L, n); if (!q) return null; return { k: n, v: F.inr(q.last, d), s: `${F.pct(q.chg_pct, 2)} today`, cls: '', href, sc: q.chg_pct }; };

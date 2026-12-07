@@ -9,6 +9,9 @@ START=$(date +%s)
 
 push_live() {
   python3 -I scripts/live.py /tmp/live.json || return 1
+  # Nifty ATM straddle (Angel One; skipped without its secrets). Carries today's series forward from the published live.json.
+  { git fetch -q --depth 1 origin live 2>/dev/null && git show origin/live:live.json; } > /tmp/prev_live.json 2>/dev/null || echo '{}' > /tmp/prev_live.json
+  python3 -I scripts/straddle.py /tmp/live.json /tmp/prev_live.json
   local blob tree commit
   blob=$(git hash-object -w /tmp/live.json)
   tree=$(printf '100644 blob %s\tlive.json\n' "$blob" | git mktree)
