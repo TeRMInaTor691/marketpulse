@@ -90,7 +90,7 @@
         .style('paint-order', 'stroke').style('stroke', 'var(--surface)').style('stroke-width', 3).text(r.label);
     });
     svg.append('g').attr('class', 'axis').attr('transform', `translate(0,${H - 26})`)
-      .call(d3.axisBottom(x).ticks(Math.max(2, Math.floor((w - m.l) / 95))).tickFormat(o.xFmt || null).tickSizeOuter(0));
+      .call((o.xTicks ? d3.axisBottom(x).tickValues(o.xTicks(Math.max(2, Math.floor((w - m.l) / 95)))) : d3.axisBottom(x).ticks(Math.max(2, Math.floor((w - m.l) / 95)))).tickFormat(o.xFmt || null).tickSizeOuter(0));
     const line = d3.line().defined(ok).x((v, i) => x(o.x[i])).y((v) => y(v));
     o.series.forEach((s) => {
       svg.append('path').attr('d', line(s.v)).style('fill', 'none').style('stroke', s.color).style('stroke-width', s.width || 1.8).style('stroke-linejoin', 'round');
@@ -105,7 +105,7 @@
         const [px] = d3.pointer(ev); const i = d3.bisectCenter(xs, +x.invert(px));
         rule.attr('x1', x(o.x[i])).attr('x2', x(o.x[i])).attr('opacity', 1);
         dots.selectAll('circle').data(o.series.filter((s) => ok(s.v[i]))).join('circle').attr('r', 4).attr('cx', x(o.x[i])).attr('cy', (s) => y(s.v[i])).style('fill', (s) => s.color).style('stroke', 'var(--surface)').style('stroke-width', 2);
-        const rows = o.series.filter((s) => ok(s.v[i])).sort((a, b) => b.v[i] - a.v[i]).map((s) => [s.name, (o.tipFmt || yf)(s.v[i])]);
+        const rows = o.series.filter((s) => ok(s.v[i])).sort((a, b) => b.v[i] - a.v[i]).map((s) => [s.name, (o.tipFmt || yf)(s.v[i])]).concat(o.tipExtra ? o.tipExtra(i) : []);
         tipShow(ev, (o.tipX || d3.utcFormat('%-d %b %Y'))(o.x[i]), rows);
       })
       .on('pointerleave', () => { rule.attr('opacity', 0); dots.selectAll('*').remove(); tipHide(); });
@@ -1253,6 +1253,7 @@
     return best;
   }
   let livePick = 'Nifty 50';
+  let stPick = 'NIFTY';
   function liveIdx(L, n) { return (L.indices || []).find((i) => i.name === n); }
   function renderLive() {
     const L = D.live; if (!L) { errMsg($('#lv-status'), 'Live prices are not available right now.'); return; }
@@ -1296,27 +1297,47 @@
     if (!$('#lv-pick').dataset.bound) { $('#lv-pick').dataset.bound = '1'; seg('lv-pick', (v) => { livePick = v; paintMain(); }); }
     paintMain();
 
-    // Nifty ATM straddle (Angel One)
-    const X = L.straddle; $('#lv-st-card').hidden = !X;
-    if (X) {
+    // ATM straddles (Angel One): Nifty weekly / Bank Nifty monthly
+    const SX = L.straddles || (L.straddle ? { NIFTY: L.straddle } : {});
+    $('#lv-st-card').hidden = !Object.keys(SX).length;
+    $$('#lv-st-pick button').forEach((b) => { b.hidden = !SX[b.dataset.v]; });
+    const paintStraddle = () => {
+      const X = SX[stPick] || SX.NIFTY || Object.values(SX)[0]; if (!X) return;
+      $('#lv-st-title').textContent = `${X.label || 'Nifty'} ATM straddle`;
       $('#lv-st-val').textContent = '₹' + F.inr(X.value);
       const c2 = $('#lv-st-chg'); const dX = ok(X.prev_close) ? X.value - X.prev_close : null;
       c2.textContent = dX == null ? '' : `${dX >= 0 ? '+' : '−'}${F.inr(Math.abs(dX))} (${F.pct(dX / X.prev_close * 100, 1)})`;
       c2.className = 'chg ' + signCls(dX);
-      $('#lv-st-legs').textContent = `vs previous close ₹${ok(X.prev_close) ? F.inr(X.prev_close) : '—'} · ${F.inr(X.strike, 0)} CE ₹${F.inr(X.ce)} + PE ₹${F.inr(X.pe)} · ${X.pct_spot.toFixed(2)}% of Nifty ${F.inr(X.spot)}`;
+      $('#lv-st-legs').textContent = `vs previous close ₹${ok(X.prev_close) ? F.inr(X.prev_close) : '—'} · ${F.inr(X.strike, 0)} CE ₹${F.inr(X.ce)} + PE ₹${F.inr(X.pe)} · ${X.pct_spot.toFixed(2)}% of ${X.label === 'Bank Nifty' ? 'Bank Nifty' : 'Nifty'} ${F.inr(X.spot)}`;
       $('#lv-st-note').textContent = `Expiry ${F.day(X.expiry)} · ${X.dte === 0 ? 'expiry day' : X.dte + (X.dte === 1 ? ' day' : ' days') + ' left'} · ${X.stale ? 'last good ' : ''}${istFmt(X.updated, { hour: 'numeric', minute: '2-digit' })} IST`;
       chart($('#lv-st-chart'), (node, w) => {
         const S = X.series || [];
-        if (!S.length) { node.replaceChildren(el('p', 'empty', 'No straddle prices yet for this session.')); return; }
-        const xs = S.map((p) => new Date(p[0] * 1000 + IST_MS));
-        const day = new Date(Math.floor(+xs[0] / 864e5) * 864e5);
+        if (!S.length) { node.replaceChildren(el('p', 'empty', 'No straddle prices yet for this expiry.')); return; }
+        // trading-time axis: each session is 375 minutes (09:15-15:30), nights and weekends squeezed out
+        const ist = (t) => new Date(t * 1000 + IST_MS);
+        const dkey = (d) => d.toISOString().slice(0, 10);
+        const days = [...new Set(S.map((p) => dkey(ist(p[0]))))];
+        for (let d = new Date(days[days.length - 1] + 'T00:00:00Z'); dkey(d) < X.expiry;) {   // weekdays still to go until expiry
+          d = new Date(+d + 864e5); if (d.getUTCDay() % 6) days.push(dkey(d));
+        }
+        const fake = (t) => { const d = ist(t); const mins = d.getUTCHours() * 60 + d.getUTCMinutes() - 555; return new Date((days.indexOf(dkey(d)) * 375 + Math.max(0, Math.min(375, mins))) * 6e4); };
+        const xs = S.map((p) => fake(p[0]));
+        const endX = new Date(days.length * 375 * 6e4);
+        const dayLbl = (k) => d3.utcFormat('%a %-d %b')(new Date(k + 'T00:00:00Z'));
         lineChart(node, w, {
-          height: 220, label: 'Nifty ATM straddle intraday', x: [new Date(+day + 9.25 * 36e5), ...xs, new Date(+day + 15.5 * 36e5)], ref: X.prev_close,
-          series: [{ name: 'ATM straddle', color: 'var(--accent)', width: 2.2, v: [null, ...S.map((p) => p[1]), null] }],
-          refInDomain: true, yFmt: d3.format(',.0f'), xFmt: d3.utcFormat('%H:%M'), tipX: (d) => d3.utcFormat('%H:%M IST')(d), tipFmt: (v) => '₹' + F.inr(v),
+          height: 240, label: `${X.label || 'Nifty'} ATM straddle over the life of this expiry, 15-minute prices`, x: [...xs, endX],
+          series: [{ name: 'ATM straddle', color: 'var(--accent)', width: 2, v: [...S.map((p) => p[1]), null] }],
+          yFmt: d3.format(',.0f'), tipFmt: (v) => '₹' + F.inr(v),
+          xTicks: (n) => { const step = Math.max(1, Math.ceil(days.length / n)); return days.map((d, k) => new Date(k * 375 * 6e4)).filter((d, k) => k % step === 0); },
+          xFmt: (d) => dayLbl(days[Math.round(+d / 6e4 / 375)] || days[0]),
+          tipX: (d) => { const k = xs.findIndex((x) => +x === +d); return k < 0 ? 'Expiry' : d3.utcFormat('%a %-d %b, %H:%M IST')(ist(S[k][0])); },
+          tipExtra: (k) => (S[k] ? [['Strike', F.inr(S[k][2], 0)], [X.label || 'Nifty', F.inr(S[k][3])]] : []),
         });
       });
-    }
+      redraw($('#lv-st-chart'));
+    };
+    if (!$('#lv-st-pick').dataset.bound) { $('#lv-st-pick').dataset.bound = '1'; seg('lv-st-pick', (v) => { stPick = v; paintStraddle(); }); }
+    paintStraddle();
 
     // KPI tiles: broad, VIX, global
     const tile = (n, d = 2, href) => { const q = liveIdx(L, n); if (!q) return null; return { k: n, v: F.inr(q.last, d), s: `${F.pct(q.chg_pct, 2)} today`, cls: '', href, sc: q.chg_pct }; };

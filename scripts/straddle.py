@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Add the live Nifty ATM straddle (nearest weekly expiry, CE + PE last traded prices) to live.json. Stdlib only.
+"""Add live ATM straddles (Nifty: nearest weekly expiry; Bank Nifty: nearest monthly) to live.json. Stdlib only.
 
 Usage: straddle.py LIVE_JSON PREV_LIVE_JSON
-  LIVE_JSON       the snapshot live.py just wrote; gets a "straddle" key
-  PREV_LIVE_JSON  the previously published live.json, whose same-session straddle series is carried forward
+  LIVE_JSON       the snapshot live.py just wrote; gets a "straddles" key {NIFTY: {...}, BANKNIFTY: {...}}
+  PREV_LIVE_JSON  the previously published live.json; earlier days of each expiry's 15-minute history are carried forward
 Source: Angel One SmartAPI (read-only market data). Secrets come from the environment:
   ANGEL_API_KEY, ANGEL_CLIENT_ID, ANGEL_PIN, ANGEL_TOTP_SECRET
 Without them it prints SKIP and leaves LIVE_JSON unchanged except for carrying the previous straddle forward.
@@ -14,7 +14,9 @@ LIVE, PREV = sys.argv[1], sys.argv[2]
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 ROOT = "https://apiconnect.angelone.in"
 SCRIP = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json"
-NIFTY_SPOT = "99926000"   # NSE token for the Nifty 50 index in Angel's instrument list
+# option name in Angel's instrument list, label, NSE index token
+UNDERLYINGS = [("NIFTY", "Nifty", "99926000"), ("BANKNIFTY", "Bank Nifty", "99926009")]
+HIST_DAYS = 35            # look back this far before expiry; the chart starts at the first candle where both legs traded
 
 
 def load(p):
@@ -48,57 +50,132 @@ def quotes(key, jwt, toks):
     return {q["symbolToken"]: q for q in d.get("fetched") or []}
 
 
+def candles(key, jwt, exch, tok, frm, to):
+    """15-minute closes {epoch_of_candle_start: close} between two IST datetimes."""
+    time.sleep(0.4)   # historical API allows ~3 requests/second
+    d = post("/rest/secure/angelbroking/historical/v1/getCandleData",
+             {"exchange": exch, "symboltoken": tok, "interval": "FIFTEEN_MINUTE",
+              "fromdate": frm.strftime("%Y-%m-%d %H:%M"), "todate": to.strftime("%Y-%m-%d %H:%M")}, key, jwt) or []
+    return {int(dt.datetime.fromisoformat(c[0]).timestamp()): float(c[4]) for c in d}
+
+
+def history(key, jwt, spot_tok, strikes, legs, frm, to):
+    """ATM straddle on 15-minute candles: at each candle the strike nearest the index close, CE close + PE close."""
+    spot = candles(key, jwt, "NSE", spot_tok, frm, to)
+    atm = {t: min(strikes, key=lambda k: abs(k - v)) for t, v in spot.items()}
+    leg = {}
+    for k in sorted(set(atm.values())):
+        if k in legs:
+            leg[k] = (candles(key, jwt, "NFO", legs[k]["CE"], frm, to), candles(key, jwt, "NFO", legs[k]["PE"], frm, to))
+    out, last = [], {}
+    for t in sorted(spot):
+        k = atm[t]
+        if k not in leg:
+            continue
+        day = dt.datetime.fromtimestamp(t, IST).date()
+        ce, pe = leg[k][0].get(t), leg[k][1].get(t)
+        if ce is None:  # no trade in this candle: carry the strike's last close from the same day
+            ce = last.get((k, "CE", day))
+        if pe is None:
+            pe = last.get((k, "PE", day))
+        if ce is not None:
+            last[(k, "CE", day)] = ce
+        if pe is not None:
+            last[(k, "PE", day)] = pe
+        if ce is not None and pe is not None:
+            out.append([t, round(ce + pe, 2), k, round(spot[t], 2)])
+    return out
+
+
+def one(key, jwt, master, name, label, spot_tok, old, session):
+    spot = float(quotes(key, jwt, {"NSE": [spot_tok]})[spot_tok]["ltp"])
+    now = dt.datetime.now(IST)
+    opts = []
+    for r in master:
+        if r.get("name") == name and r.get("instrumenttype") == "OPTIDX" and r.get("exch_seg") == "NFO":
+            exp = dt.datetime.strptime(r["expiry"], "%d%b%Y").date()
+            if exp >= now.date():
+                opts.append((exp, float(r["strike"]) / 100, r["symbol"][-2:], r["token"]))
+    expiry = min(o[0] for o in opts)
+    legs = {}
+    for o in opts:
+        if o[0] == expiry:
+            legs.setdefault(o[1], {})[o[2]] = o[3]
+    legs = {k: v for k, v in legs.items() if "CE" in v and "PE" in v}
+    strike = min(legs, key=lambda k: abs(k - spot))
+    q = quotes(key, jwt, {"NFO": [legs[strike]["CE"], legs[strike]["PE"]]})
+    ce, pe = q[legs[strike]["CE"]], q[legs[strike]["PE"]]
+    val = round(float(ce["ltp"]) + float(pe["ltp"]), 2)
+    # whole life of this expiry on 15-minute candles: earlier days fetched once a day and carried forward, today refetched each run
+    o = old or {}
+    start = dt.datetime.combine(expiry - dt.timedelta(days=HIST_DAYS), dt.time(9, 15), IST)
+    day0 = dt.datetime.combine(now.date(), dt.time(9, 15), IST)
+    same = o.get("expiry") == expiry.isoformat()
+    if same and o.get("past_day") == now.date().isoformat():
+        past = [p for p in o.get("series", []) if p[0] < day0.timestamp()]
+    else:
+        try:
+            past = history(key, jwt, spot_tok, sorted(legs), legs, start, day0 - dt.timedelta(minutes=1)) if start < day0 else []
+        except Exception as e:
+            print(f"WARN {name} history: {e}")
+            past = [p for p in o.get("series", []) if p[0] < day0.timestamp()] if same else []
+    try:
+        today_pts = history(key, jwt, spot_tok, sorted(legs), legs, day0, now) if now > day0 else []
+    except Exception as e:
+        print(f"WARN {name} today: {e}"); today_pts = []
+    series = past + today_pts
+    if not series or int(now.timestamp()) - series[-1][0] > 60:
+        series.append([int(now.timestamp()), val, strike, round(spot, 2)])
+    pclose = float(ce.get("close") or 0) + float(pe.get("close") or 0)   # previous close of today's ATM pair
+    print(f"OK straddle {name} {expiry} {strike:.0f} CE {ce['ltp']} + PE {pe['ltp']} = {val} (spot {spot}) points={len(series)}"
+          f" from {dt.datetime.fromtimestamp(series[0][0], IST):%d %b %H:%M} strikes={len({p[2] for p in series})}")
+    return {
+        "label": label, "updated": now.isoformat(timespec="seconds"), "session": session, "source": "Angel One SmartAPI",
+        "expiry": expiry.isoformat(), "dte": (expiry - now.date()).days, "strike": strike, "spot": round(spot, 2),
+        "ce": float(ce["ltp"]), "pe": float(pe["ltp"]), "value": val, "prev_close": round(pclose, 2) or None,
+        "pct_spot": round(val / spot * 100, 3), "series": series, "past_day": now.date().isoformat(),
+    }
+
+
+def previous(prev):
+    p = dict(prev.get("straddles") or {})
+    if prev.get("straddle") and "NIFTY" not in p:   # older single-straddle format
+        p["NIFTY"] = prev["straddle"]
+    return p
+
+
 def main():
-    live, prev = load(LIVE), load(PREV)
-    old = prev.get("straddle")
+    live, old = load(LIVE), previous(load(PREV))
     env = {k: os.environ.get("ANGEL_" + k, "").strip() for k in ("API_KEY", "CLIENT_ID", "PIN", "TOTP_SECRET")}
     if not all(env.values()):
         if old:
-            live["straddle"] = old
+            live["straddles"] = old
             json.dump(live, open(LIVE, "w"), separators=(",", ":"))
         print("SKIP straddle: Angel One secrets not set")
         return
     key = env["API_KEY"]
     jwt = post("/rest/auth/angelbroking/user/v1/loginByPassword",
                {"clientcode": env["CLIENT_ID"], "password": env["PIN"], "totp": totp(env["TOTP_SECRET"])}, key)["jwtToken"]
-
-    spot = float(quotes(key, jwt, {"NSE": [NIFTY_SPOT]})[NIFTY_SPOT]["ltp"])
-    today = dt.datetime.now(IST).date()
-    opts = []
-    for r in json.loads(urllib.request.urlopen(SCRIP, timeout=120).read()):
-        if r.get("name") == "NIFTY" and r.get("instrumenttype") == "OPTIDX" and r.get("exch_seg") == "NFO":
-            exp = dt.datetime.strptime(r["expiry"], "%d%b%Y").date()
-            if exp >= today:
-                opts.append((exp, float(r["strike"]) / 100, r["symbol"][-2:], r["token"]))
-    expiry = min(o[0] for o in opts)
-    near = [o for o in opts if o[0] == expiry]
-    strike = min({o[1] for o in near}, key=lambda k: abs(k - spot))
-    leg = {o[2]: o[3] for o in near if o[1] == strike}
-    q = quotes(key, jwt, {"NFO": [leg["CE"], leg["PE"]]})
-    ce, pe = q[leg["CE"]], q[leg["PE"]]
-    val = round(float(ce["ltp"]) + float(pe["ltp"]), 2)
-    now = dt.datetime.now(IST)
-    session = live.get("session") or now.date().isoformat()
-    series = (old or {}).get("series", []) if (old or {}).get("session") == session and (old or {}).get("expiry") == expiry.isoformat() else []
-    series = series + [[int(now.timestamp()), val, strike, round(spot, 2)]]
-    # previous close of today's ATM pair (the exchange's close of each leg, so it can be from a different ATM strike day)
-    pclose = float(ce.get("close") or 0) + float(pe.get("close") or 0)
-    live["straddle"] = {
-        "updated": now.isoformat(timespec="seconds"), "session": session, "source": "Angel One SmartAPI",
-        "expiry": expiry.isoformat(), "dte": (expiry - now.date()).days, "strike": strike, "spot": round(spot, 2),
-        "ce": float(ce["ltp"]), "pe": float(pe["ltp"]), "value": val, "prev_close": round(pclose, 2) or None,
-        "pct_spot": round(val / spot * 100, 3), "series": series[-200:],
-    }
+    master = json.loads(urllib.request.urlopen(SCRIP, timeout=120).read())
+    session = live.get("session") or dt.datetime.now(IST).date().isoformat()
+    out = {}
+    for name, label, tok in UNDERLYINGS:
+        try:
+            out[name] = one(key, jwt, master, name, label, tok, old.get(name), session)
+        except Exception as e:   # keep the last good one, marked stale
+            print(f"WARN straddle {name}: {type(e).__name__}: {e}")
+            if old.get(name):
+                out[name] = dict(old[name], stale=True)
+    live["straddles"] = out
     json.dump(live, open(LIVE, "w"), separators=(",", ":"))
-    print(f"OK straddle {expiry} {strike:.0f} CE {ce['ltp']} + PE {pe['ltp']} = {val} (spot {spot}) points={len(series)}")
 
 
 if __name__ == "__main__":
     try:
         main()
     except Exception as e:  # never break the live page because of the straddle
-        live, old = load(LIVE), load(PREV).get("straddle")
-        if old and "straddle" not in live:
-            live["straddle"] = dict(old, stale=True)
+        live, old = load(LIVE), previous(load(PREV))
+        if old and "straddles" not in live:
+            live["straddles"] = {k: dict(v, stale=True) for k, v in old.items()}
             json.dump(live, open(LIVE, "w"), separators=(",", ":"))
         print(f"WARN straddle: {type(e).__name__}: {e}")
