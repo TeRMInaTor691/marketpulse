@@ -55,10 +55,16 @@ def quotes(key, jwt, toks):
 
 def candles(key, jwt, exch, tok, frm, to):
     """15-minute closes {epoch_of_candle_start: close} between two IST datetimes."""
-    time.sleep(0.4)   # historical API allows ~3 requests/second
-    d = post("/rest/secure/angelbroking/historical/v1/getCandleData",
-             {"exchange": exch, "symboltoken": tok, "interval": "FIFTEEN_MINUTE",
-              "fromdate": frm.strftime("%Y-%m-%d %H:%M"), "todate": to.strftime("%Y-%m-%d %H:%M")}, key, jwt) or []
+    body = {"exchange": exch, "symboltoken": tok, "interval": "FIFTEEN_MINUTE",
+            "fromdate": frm.strftime("%Y-%m-%d %H:%M"), "todate": to.strftime("%Y-%m-%d %H:%M")}
+    for wait in (1.1, 3, 8, 20):   # Angel throttles the historical API hard ("exceeding access rate"): pace + back off
+        time.sleep(wait)
+        try:
+            d = post("/rest/secure/angelbroking/historical/v1/getCandleData", body, key, jwt) or []
+            break
+        except RuntimeError as e:
+            if "access rate" not in str(e) or wait == 20:
+                raise
     return {int(dt.datetime.fromisoformat(c[0]).timestamp()): float(c[4]) for c in d}
 
 
@@ -114,11 +120,13 @@ def one(key, jwt, master, name, label, spot_tok, old, session):
     start = dt.datetime.combine(expiry - dt.timedelta(days=HIST_DAYS), dt.time(9, 15), IST)
     day0 = dt.datetime.combine(now.date(), dt.time(9, 15), IST)
     same = o.get("expiry") == expiry.isoformat()
-    if same and o.get("past_day") == now.date().isoformat():
+    past_day = o.get("past_day") if same else None
+    if past_day == now.date().isoformat():
         past = [p for p in o.get("series", []) if p[0] < day0.timestamp()]
     else:
         try:
             past = history(key, jwt, spot_tok, sorted(legs), legs, start, day0 - dt.timedelta(minutes=1)) if start < day0 else []
+            past_day = now.date().isoformat()   # only marked done when the fetch worked, so a failure retries next run
         except Exception as e:
             print(f"WARN {name} history: {e}")
             past = [p for p in o.get("series", []) if p[0] < day0.timestamp()] if same else []
@@ -136,7 +144,7 @@ def one(key, jwt, master, name, label, spot_tok, old, session):
         "label": label, "updated": now.isoformat(timespec="seconds"), "session": session, "source": "Angel One SmartAPI",
         "expiry": expiry.isoformat(), "dte": (expiry - now.date()).days, "strike": strike, "spot": round(spot, 2),
         "ce": float(ce["ltp"]), "pe": float(pe["ltp"]), "value": val, "prev_close": round(pclose, 2) or None,
-        "pct_spot": round(val / spot * 100, 3), "series": series, "past_day": now.date().isoformat(),
+        "pct_spot": round(val / spot * 100, 3), "series": series, "past_day": past_day,
     }
 
 
