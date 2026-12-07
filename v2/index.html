@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MarketPulse designs</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="../assets/fonts.css">
+<style>
+  :root { --bg: #f4f5f8; --ink: #12141c; --muted: #5d6475; --card: #fff; --line: #e2e5ec; color-scheme: light; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #0b0d12; --ink: #eceef4; --muted: #9aa1b2; --card: #141821; --line: #232937; color-scheme: dark; } }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.55 "IBM Plex Sans", system-ui, sans-serif; }
+  main { max-width: 1080px; margin: 0 auto; padding: 48px 16px 64px; display: grid; gap: 28px; }
+  h1 { font: 700 clamp(28px, 4vw, 42px)/1.1 "Bricolage Grotesque", system-ui, sans-serif; margin: 0; letter-spacing: -0.02em; }
+  p { margin: 0; color: var(--muted); max-width: 70ch; }
+  .g { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 16px; }
+  a.d { display: grid; gap: 10px; text-decoration: none; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; transition: transform .15s, border-color .15s; }
+  a.d:hover { transform: translateY(-2px); border-color: var(--ink); }
+  .sw { height: 150px; border-radius: 10px; position: relative; overflow: hidden; }
+  .t { background: #06080c; } .t::before { content: "NIFTY 25,921 ▲0.87%   BANK ▲0.6%   CRUDE ₹455"; position: absolute; top: 0; left: 0; right: 0; padding: 6px 10px; font: 11px "IBM Plex Mono", monospace; color: #19d27c; border-bottom: 1px solid #1c2430; white-space: nowrap; }
+  .t::after { content: ""; position: absolute; left: 0; top: 27px; bottom: 0; width: 26%; background: #0c1016; border-right: 2px solid #ffb020; }
+  .gl { background: radial-gradient(60% 80% at 10% 0%, #3b2a99, transparent), radial-gradient(60% 80% at 100% 30%, #0b5b73, transparent), #070916; }
+  .gl::after { content: ""; position: absolute; inset: 30px 24px; border-radius: 16px; background: rgba(255,255,255,.08); border: 1px solid rgba(255,255,255,.15); backdrop-filter: blur(8px); }
+  .e { background: #f6f3ec; } .e::before { content: "Nifty closes up 0.87%; straddle sheds 39%"; position: absolute; left: 16px; right: 16px; top: 34px; font: 700 21px/1.15 Georgia, serif; color: #1b1a17; border-top: 3px double #1b1a17; padding-top: 10px; }
+  h2 { margin: 0; font: 650 19px "Bricolage Grotesque", system-ui, sans-serif; }
+  .cur { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pick a design for MarketPulse</h1>
+  <p>Three previews of the same site with the same live data. Open each one on your laptop and phone. A small switcher at the bottom right of every preview jumps between them and keeps the page you're on. Your current site is unchanged until you choose.</p>
+  <div class="g">
+    <a class="d" href="terminal/"><div class="sw t"></div><h2>A · Trading terminal</h2><p>Dark, dense, built for speed: left sidebar, scrolling ticker of indices and straddles, Ctrl+K search, keys 1–9 to jump pages, numbers flash green or red when they change.</p></a>
+    <a class="d" href="glass/"><div class="sw gl"></div><h2>B · Modern glass</h2><p>A polished app feel: gradient backdrop, frosted cards, floating pill menu with icons, a bottom tab bar on phones, pages that glide in and numbers that count up.</p></a>
+    <a class="d" href="editorial/"><div class="sw e"></div><h2>C · Editorial</h2><p>Reads like a financial newspaper: paper background, serif headlines, ruled sections instead of boxes, and an automatically written headline about today's market on the front page.</p></a>
+  </div>
+  <p class="cur"><a href="../">← Back to the current site</a></p>
+</main>
+</body>
+</html>

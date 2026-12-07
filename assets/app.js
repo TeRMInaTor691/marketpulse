@@ -291,8 +291,9 @@
 
   // ---------------------------------------------------------------- data
   const D = {};
+  const BASE = window.MP_BASE || '';   // design previews in v2/<name>/ read the main site's data
   async function getJSON(name, v) {
-    const r = await fetch(`data/${name}.json` + (v ? `?v=${encodeURIComponent(v)}` : ''));   // browser cache OK: Pages sends max-age=600
+    const r = await fetch(`${BASE}data/${name}.json` + (v ? `?v=${encodeURIComponent(v)}` : ''));   // browser cache OK: Pages sends max-age=600
     if (!r.ok) throw new Error(`${name}: HTTP ${r.status}`);
     return r.json();
   }
@@ -1246,7 +1247,7 @@
   // ---------------------------------------------------------------- LIVE (intraday snapshot, refreshed every 5 minutes)
   const LIVE_URLS = [
     ['https://raw.githubusercontent.com/TeRMInaTor691/marketpulse/live/live.json', {}],
-    ['data/live.json', {}],
+    [(window.MP_BASE || '') + 'data/live.json', {}],
   ];
   const IST_MS = 5.5 * 36e5;
   const istFmt = (iso, opts) => new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', ...opts });
@@ -1420,6 +1421,7 @@
         try { const r = await fetch(LIVE_RAW + L.straddles_series + '?t=' + encodeURIComponent(L.updated), { cache: 'no-store' }); if (r.ok) D.liveSeries = await r.json(); } catch (e) { /* keep the last lines */ }
       }
       D.live = L; try { renderLive(); } catch (e) { console.error('renderLive', e); }
+      document.dispatchEvent(new CustomEvent('mp:live', { detail: L }));   // for design add-ons (ticker etc.)
     }
     else if (!L && !D.live) { try { renderLive(); } catch (e) { /* nothing */ } }
   }
@@ -1455,6 +1457,7 @@
       try { fn(); } catch (e) { console.error(fn.name, e); }
     });
     route();
+    document.dispatchEvent(new CustomEvent('mp:ready', { detail: { pages: PAGES } }));
     if (current === 'concalls') renderConcalls();
     if (current === 'guidance') renderGuidance();
     if (current === 'skew') renderSkew();

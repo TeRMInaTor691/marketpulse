@@ -1,0 +1,88 @@
+/* Design B — Modern glass: gradient backdrop, frosted cards, floating pill nav, bottom tab bar on phones, soft motion. */
+:root.v-glass {
+  --bg: #eef1fb; --surface: rgba(255, 255, 255, .66); --surface-2: rgba(240, 243, 252, .85); --solid: #ffffff;
+  --ink: #12142b; --muted: #5b6283; --faint: #8b91ad; --line: rgba(30, 36, 80, .10);
+  --accent: #6d5cff; --accent-2: #0ea5c6; --accent-soft: rgba(109, 92, 255, .12); --up: #0f9f6e; --down: #e1365a; --warn: #c98a12;
+  --s1: #6d5cff; --s2: #0ea5c6; --s3: #0f9f6e; --s4: #d9468f; --s5: #e09a14; --s6: #7aa516; --s7: #3b82f6; --s8: #f06b2c;
+  --grid: rgba(30, 36, 80, .07); --shadow: 0 1px 0 rgba(255, 255, 255, .7) inset, 0 10px 30px rgba(40, 45, 110, .08);
+  --r: 20px; --blob1: #c7bfff; --blob2: #a5ecf7; --blob3: #ffd6e7; color-scheme: light;
+  --f-display: "Bricolage Grotesque", "IBM Plex Sans", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root.v-glass:not([data-theme="light"]) {
+    --bg: #070916; --surface: rgba(255, 255, 255, .055); --surface-2: rgba(255, 255, 255, .07); --solid: #121530;
+    --ink: #eef0ff; --muted: #a2a8c9; --faint: #6c7397; --line: rgba(255, 255, 255, .10);
+    --accent: #8b7bff; --accent-2: #22d3ee; --accent-soft: rgba(139, 123, 255, .18); --up: #34d399; --down: #fb7185; --warn: #fbbf24;
+    --s1: #8b7bff; --s2: #22d3ee; --s3: #34d399; --s4: #f472b6; --s5: #fbbf24; --s6: #a3e635; --s7: #60a5fa; --s8: #fb923c;
+    --grid: rgba(255, 255, 255, .06); --shadow: 0 1px 0 rgba(255, 255, 255, .07) inset, 0 14px 40px rgba(0, 0, 0, .35);
+    --blob1: #3b2a99; --blob2: #0b5b73; --blob3: #6b1f4f; color-scheme: dark;
+  }
+}
+:root.v-glass[data-theme="dark"] {
+  --bg: #070916; --surface: rgba(255, 255, 255, .055); --surface-2: rgba(255, 255, 255, .07); --solid: #121530;
+  --ink: #eef0ff; --muted: #a2a8c9; --faint: #6c7397; --line: rgba(255, 255, 255, .10);
+  --accent: #8b7bff; --accent-2: #22d3ee; --accent-soft: rgba(139, 123, 255, .18); --up: #34d399; --down: #fb7185; --warn: #fbbf24;
+  --s1: #8b7bff; --s2: #22d3ee; --s3: #34d399; --s4: #f472b6; --s5: #fbbf24; --s6: #a3e635; --s7: #60a5fa; --s8: #fb923c;
+  --grid: rgba(255, 255, 255, .06); --shadow: 0 1px 0 rgba(255, 255, 255, .07) inset, 0 14px 40px rgba(0, 0, 0, .35);
+  --blob1: #3b2a99; --blob2: #0b5b73; --blob3: #6b1f4f; color-scheme: dark;
+}
+.v-glass body { background: var(--bg); }
+.v-glass body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(40vw 40vw at 8% 0%, var(--blob1), transparent 70%), radial-gradient(45vw 45vw at 100% 20%, var(--blob2), transparent 70%), radial-gradient(50vw 40vw at 50% 110%, var(--blob3), transparent 70%); opacity: .75; }
+
+/* floating pill header */
+.v-glass .bar { background: transparent; border: 0; backdrop-filter: none; -webkit-backdrop-filter: none; padding: 12px 12px 0; }
+.v-glass .bar-in { max-width: 1240px; background: var(--surface); backdrop-filter: blur(22px) saturate(1.6); -webkit-backdrop-filter: blur(22px) saturate(1.6); border: 1px solid var(--line); border-radius: 22px; box-shadow: var(--shadow); padding: 10px 16px 0; }
+.v-glass .nav a { border-bottom: 0; border-radius: 999px; padding: 7px 13px; margin-bottom: 10px; display: inline-flex; align-items: center; gap: 7px; }
+.v-glass .nav a svg { width: 16px; height: 16px; flex: none; opacity: .8; }
+.v-glass .nav a:hover { background: var(--accent-soft); }
+.v-glass .nav a[aria-current="page"] { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; font-weight: 600; box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent); }
+.v-glass .nav a[aria-current="page"] svg { opacity: 1; }
+.v-glass .theme-btn { background: var(--surface-2); }
+
+/* surfaces */
+.v-glass .card, .v-glass .kpi, .v-glass .livebar { backdrop-filter: blur(18px) saturate(1.5); -webkit-backdrop-filter: blur(18px) saturate(1.5); border-color: var(--line); box-shadow: var(--shadow); }
+.v-glass .card { padding: 22px; border-radius: 22px; }
+.v-glass .kpi { border-radius: 18px; padding: 16px 18px; }
+.v-glass .kpi .v { font-size: clamp(20px, 1.9vw, 26px); white-space: nowrap; }
+.v-glass .livebar { border-radius: 16px; }
+.v-glass main { padding-top: 32px; }
+.v-glass .page { gap: 24px; }
+.v-glass h1 { font-size: clamp(30px, 4.6vw, 52px); letter-spacing: -0.035em; }
+.v-glass .eyebrow { display: inline-block; width: fit-content; padding: 4px 10px; border-radius: 999px; background: var(--accent-soft); color: var(--accent); letter-spacing: .06em; }
+.v-glass .hero-figure .big, .v-glass #lv-st-val { background: linear-gradient(100deg, var(--ink) 30%, var(--accent) 75%, var(--accent-2)); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.v-glass .hero-figure .big { font-size: clamp(36px, 5.4vw, 60px); }
+.v-glass th { background: var(--solid); }
+.v-glass #tip { background: var(--solid); border-radius: 12px; }
+.v-glass .tbl-wrap { border-radius: 14px; background: color-mix(in srgb, var(--solid) 40%, transparent); }
+.v-glass .seg { background: var(--surface-2); }
+.v-glass .seg button[aria-pressed="true"] { background: linear-gradient(135deg, var(--accent), var(--accent-2)); color: #fff; }
+.v-glass select, .v-glass input[type="search"] { border-radius: 12px; background-color: var(--solid); }
+.v-glass .gd-co, .v-glass .quad, .v-glass .evlist li { border-radius: 16px; background: var(--surface-2); }
+.v-glass .heat div { border-radius: 10px; }
+.v-glass footer { border-top: 0; }
+
+/* motion: each page rises in, cards staggered */
+@media (prefers-reduced-motion: no-preference) {
+  .v-glass .page:not([hidden]) > * { animation: rise .55s cubic-bezier(.2, .7, .2, 1) both; }
+  .v-glass .page:not([hidden]) > *:nth-child(2) { animation-delay: .05s; }
+  .v-glass .page:not([hidden]) > *:nth-child(3) { animation-delay: .1s; }
+  .v-glass .page:not([hidden]) > *:nth-child(4) { animation-delay: .15s; }
+  .v-glass .page:not([hidden]) > *:nth-child(n+5) { animation-delay: .2s; }
+  .v-glass .card, .v-glass .kpi { transition: transform .2s, box-shadow .2s; }
+  .v-glass a.kpi:hover, .v-glass .card:hover { transform: translateY(-2px); }
+}
+@keyframes rise { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+
+/* phones: bottom tab bar */
+@media (max-width: 720px) {
+  .v-glass .bar { padding: 8px 8px 0; }
+  .v-glass .bar-in { padding: 10px 14px; border-radius: 18px; backdrop-filter: none; -webkit-backdrop-filter: none; background: var(--solid); }   /* a blur here would trap the fixed tab bar inside the header */
+  .v-glass .nav { position: fixed; left: 8px; right: 8px; bottom: max(8px, env(safe-area-inset-bottom)); z-index: 40; margin: 0; padding: 6px; gap: 2px;
+    background: var(--surface); backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6); border: 1px solid var(--line); border-radius: 22px; box-shadow: 0 10px 40px rgba(0, 0, 0, .25); }
+  .v-glass .nav a { flex-direction: column; gap: 3px; margin: 0; padding: 7px 10px; font-size: 10.5px; border-radius: 14px; min-width: 64px; text-align: center; }
+  .v-glass .nav a svg { width: 20px; height: 20px; }
+  .v-glass main { padding-bottom: 110px; }
+  .v-glass footer { padding-bottom: 90px; }
+  .v-glass .card { padding: 16px; border-radius: 18px; }
+}
