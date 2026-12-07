@@ -7,6 +7,7 @@ on:
     - cron: '45 3 * * 1-5'
     - cron: '*/15 4-9 * * 1-5'
     - cron: '0 10 * * 1-5'
+    - cron: '30 10-15 * * 1-5'   # 16:00-21:00 IST hourly: finishes the one-time straddle history backfill after the close
   workflow_dispatch:
 permissions:
   contents: write

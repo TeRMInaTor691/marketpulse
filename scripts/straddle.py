@@ -18,9 +18,10 @@ SCRIP = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMas
 # option name in Angel's instrument list, label, NSE index token
 UNDERLYINGS = [("NIFTY", "Nifty", "99926000"), ("BANKNIFTY", "Bank Nifty", "99926009")]
 HIST_DAYS = 35            # look back this far before expiry; the chart starts at the first candle where both legs traded
-BUDGET_S = 480            # hard cap on historical-API time per run (today's candles for every index come first)
-BACKFILL_S = 120          # per index per run for older history, which is backfilled a few strikes per run
+BUDGET_S = 150            # cap on historical-API time per run
+MAX_CALLS = 8             # historical-API calls per index per run (Angel throttles hard); the one-time backfill resumes next run
 DEADLINE = [0.0]
+CALLS = [0]
 
 
 def load(p):
@@ -62,15 +63,16 @@ def candles(key, jwt, exch, tok, frm, to):
     body = {"exchange": exch, "symboltoken": tok, "interval": "FIFTEEN_MINUTE",
             "fromdate": frm.strftime("%Y-%m-%d %H:%M"), "todate": to.strftime("%Y-%m-%d %H:%M")}
     key = os.environ.get("ANGEL_HIST_API_KEY", "").strip() or key   # optional separate key for historical data
-    for wait in (2, 6, 15, 30):   # Angel throttles the historical API hard: pace every call, back off when refused
-        if time.time() + wait > DEADLINE[0]:
-            raise TimeoutError("history time budget used up")
+    for wait in (3, 20):   # Angel throttles the historical API hard: pace every call, one back-off, then give up this run
+        if time.time() + wait > DEADLINE[0] or CALLS[0] >= MAX_CALLS:
+            raise TimeoutError("history budget for this run used up")
         time.sleep(wait)
+        CALLS[0] += 1
         try:
             d = post("/rest/secure/angelbroking/historical/v1/getCandleData", body, key, jwt) or []
             break
         except RuntimeError as e:
-            if not any(m in str(e) for m in ("access rate", "AB1021", "Too many")) or wait == 30:
+            if not any(m in str(e) for m in ("access rate", "AB1021", "Too many")) or wait == 20:
                 raise
     return {int(dt.datetime.fromisoformat(c[0]).timestamp()): float(c[4]) for c in d}
 
@@ -123,56 +125,42 @@ def one(key, jwt, master, name, label, spot_tok, old, session):
     q = quotes(key, jwt, {"NFO": [legs[e][atm[e]][x] for e in exps for x in ("CE", "PE")]})
     olds = {x.get("expiry"): x for x in (old or {}).get("expiries", [])}
     day0 = dt.datetime.combine(now.date(), dt.time(9, 15), IST)
+    in_market = now.weekday() < 5 and day0 <= now <= day0 + dt.timedelta(hours=6, minutes=20)
 
-    # 1) today's 15-minute candles for every expiry (always first, so the chart stays current)
-    spot_today = {}
-    if now > day0:
-        try:
-            spot_today = candles(key, jwt, "NSE", spot_tok, day0, now)
-        except Exception as x:
-            print(f"WARN {name} index candles today: {x}")
+    # today's line comes from each run's live quote (no candle calls); the older history is a one-time candle backfill
     rows = []
     for e in exps:
         o = olds.get(e.isoformat(), {})
-        keep = [p for p in o.get("series", []) if p[0] < day0.timestamp()]   # earlier days are final: never refetched
-        try:
-            today_pts = points(key, jwt, spot_today, sorted(legs[e]), legs[e]) if spot_today else []
-        except Exception as x:
-            print(f"WARN {name} {e} today: {x}")
-            today_pts = [p for p in o.get("series", []) if p[0] >= day0.timestamp()]
         start = dt.datetime.combine(e - dt.timedelta(days=HIST_DAYS), dt.time(9, 15), IST)
         bf = o.get("bf") or {"until": day0.isoformat(), "done": [], "complete": start >= day0}
-        rows.append([e, keep, today_pts, start, bf])
+        rows.append([e, list(o.get("series", [])), [], start, bf])
 
-    # 2) backfill older days a few strikes per run (most recent first), within the time budget
-    spot_past = {}
-    hard = DEADLINE[0]
-    DEADLINE[0] = min(hard, time.time() + BACKFILL_S)
-    for e, keep, _, start, bf in rows:
-        if bf["complete"] or time.time() > DEADLINE[0]:
-            continue
-        until = dt.datetime.fromisoformat(bf["until"])
+    # backfill: older days a few strikes per run, most recent first, within MAX_CALLS / BUDGET_S
+    pending = [r for r in rows if not r[4]["complete"]]
+    sp_all = {int(t): v for t, v in ((old or {}).get("spot_past") or [])}
+    if pending and CALLS[0] < MAX_CALLS:
+        frm = min(r[3] for r in pending); until = max(dt.datetime.fromisoformat(r[4]["until"]) for r in pending)
         try:
-            if not spot_past or min(spot_past) > start.timestamp():
-                frm = min(r[3] for r in rows if not r[4]["complete"])
-                spot_past = candles(key, jwt, "NSE", spot_tok, frm, until - dt.timedelta(minutes=1))
-            sp = {t: v for t, v in spot_past.items() if start.timestamp() <= t < until.timestamp()}
-            atm_t = {t: min(legs[e], key=lambda k: abs(k - v)) for t, v in sp.items()}
-            todo = sorted({k for k in atm_t.values() if k not in bf["done"]}, key=lambda k: -max(t for t in atm_t if atm_t[t] == k))
-            for k in todo:
-                keep += points(key, jwt, sp, sorted(legs[e]), legs[e], only={k})
-                bf["done"].append(k)
-            bf["complete"] = True
+            if not sp_all or min(sp_all) > frm.timestamp() + 86400 or max(sp_all) < until.timestamp() - 86400 * 4:
+                sp_all = candles(key, jwt, "NSE", spot_tok, frm, until - dt.timedelta(minutes=1))
+            for e, keep, _, start, bf in pending:
+                u = dt.datetime.fromisoformat(bf["until"]).timestamp()
+                sp = {t: v for t, v in sp_all.items() if start.timestamp() <= t < u}
+                atm_t = {t: min(legs[e], key=lambda k: abs(k - v)) for t, v in sp.items()}
+                todo = sorted({k for k in atm_t.values() if k not in bf["done"]}, key=lambda k: -max(t for t in atm_t if atm_t[t] == k))
+                for k in todo:
+                    keep += points(key, jwt, sp, sorted(legs[e]), legs[e], only={k})
+                    bf["done"].append(k)
+                bf["complete"] = True
         except Exception as x:
-            print(f"WARN {name} {e} backfill paused ({len(bf['done'])} strikes done): {x}")
-    DEADLINE[0] = hard
+            print(f"WARN {name} backfill paused: {x}")
 
     out = []
     for e, keep, today_pts, start, bf in rows:
         ce, pe = q[legs[e][atm[e]]["CE"]], q[legs[e][atm[e]]["PE"]]
         val = round(float(ce["ltp"]) + float(pe["ltp"]), 2)
-        series = sorted({p[0]: p for p in keep + today_pts}.values())
-        if not series or int(now.timestamp()) - series[-1][0] > 60:
+        series = sorted({p[0]: p for p in keep}.values())
+        if in_market and (not series or int(now.timestamp()) - series[-1][0] > 60):
             series.append([int(now.timestamp()), val, atm[e], round(spot, 2)])
         pclose = float(ce.get("close") or 0) + float(pe.get("close") or 0)   # previous close of today's ATM pair
         print(f"OK straddle {name} {e} {atm[e]:.0f} CE {ce['ltp']} + PE {pe['ltp']} = {val} points={len(series)}"
@@ -181,7 +169,8 @@ def one(key, jwt, master, name, label, spot_tok, old, session):
                     "ce": float(ce["ltp"]), "pe": float(pe["ltp"]), "value": val, "prev_close": round(pclose, 2) or None,
                     "pct_spot": round(val / spot * 100, 3), "series": series, "bf": bf})
     return {"label": label, "updated": now.isoformat(timespec="seconds"), "session": session, "source": "Angel One SmartAPI",
-            "spot": round(spot, 2), "expiries": out}
+            "spot": round(spot, 2), "expiries": out,
+            "spot_past": sorted(sp_all.items()) if any(not r["bf"]["complete"] for r in out) else []}
 
 
 def previous(prev):
@@ -204,11 +193,12 @@ def main():
     jwt = post("/rest/auth/angelbroking/user/v1/loginByPassword",
                {"clientcode": env["CLIENT_ID"], "password": env["PIN"], "totp": totp(env["TOTP_SECRET"])}, key)["jwtToken"]
     master = json.loads(urllib.request.urlopen(SCRIP, timeout=120).read())
-    DEADLINE[0] = time.time() + BUDGET_S
+    DEADLINE[0] = time.time() + BUDGET_S; CALLS[0] = 0
     session = live.get("session") or dt.datetime.now(IST).date().isoformat()
     out = {}
     for name, label, tok in UNDERLYINGS:
         try:
+            CALLS[0] = 0
             out[name] = one(key, jwt, master, name, label, tok, old.get(name), session)
         except Exception as e:   # keep the last good one, marked stale
             print(f"WARN straddle {name}: {type(e).__name__}: {e}")
