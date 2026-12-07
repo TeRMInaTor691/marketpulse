@@ -1,0 +1,30 @@
+# One-time 15-minute history for the current ATM straddle expiries (Live today page). Angel One's historical API
+# refuses most requests from GitHub's shared IPs, so this job is patient (waits and retries for up to ~40 minutes)
+# and saves progress to the 'straddle-hist' branch; it is a no-op once every current expiry is complete.
+name: Straddle backfill
+on:
+  schedule:
+    - cron: '20 * * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: straddle-backfill
+  cancel-in-progress: false
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Backfill straddle history
+        env:
+          BACKFILL_MINUTES: '40'
+          ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
+          ANGEL_CLIENT_ID: ${{ secrets.ANGEL_CLIENT_ID }}
+          ANGEL_PIN: ${{ secrets.ANGEL_PIN }}
+          ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
+          ANGEL_HIST_API_KEY: ${{ secrets.ANGEL_HIST_API_KEY }}
+        run: bash scripts/straddle_backfill.sh
