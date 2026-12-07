@@ -6,6 +6,7 @@ Usage: straddle.py LIVE_JSON PREV_LIVE_JSON
   PREV_LIVE_JSON  the previously published live.json; earlier days of each expiry's 15-minute history are carried forward
 Source: Angel One SmartAPI (read-only market data). Secrets come from the environment:
   ANGEL_API_KEY, ANGEL_CLIENT_ID, ANGEL_PIN, ANGEL_TOTP_SECRET
+  ANGEL_HIST_API_KEY (optional) API key of a SmartAPI "Historical Data" app, used for the 15-minute candles
 Without them it prints SKIP and leaves LIVE_JSON unchanged except for carrying the previous straddle forward.
 """
 import base64, datetime as dt, hashlib, hmac, json, os, struct, sys, time, urllib.error, urllib.request
@@ -57,6 +58,7 @@ def candles(key, jwt, exch, tok, frm, to):
     """15-minute closes {epoch_of_candle_start: close} between two IST datetimes."""
     body = {"exchange": exch, "symboltoken": tok, "interval": "FIFTEEN_MINUTE",
             "fromdate": frm.strftime("%Y-%m-%d %H:%M"), "todate": to.strftime("%Y-%m-%d %H:%M")}
+    key = os.environ.get("ANGEL_HIST_API_KEY", "").strip() or key   # Angel issues historical access on its own app key
     for wait in (1.1, 3, 8, 20):   # Angel throttles the historical API hard ("exceeding access rate"): pace + back off
         time.sleep(wait)
         try:
@@ -121,8 +123,9 @@ def one(key, jwt, master, name, label, spot_tok, old, session):
     day0 = dt.datetime.combine(now.date(), dt.time(9, 15), IST)
     same = o.get("expiry") == expiry.isoformat()
     past_day = o.get("past_day") if same else None
-    if past_day == now.date().isoformat():
-        past = [p for p in o.get("series", []) if p[0] < day0.timestamp()]
+    past = [p for p in o.get("series", []) if p[0] < day0.timestamp()]
+    if past_day == now.date().isoformat() and (past or start >= day0):
+        pass
     else:
         try:
             past = history(key, jwt, spot_tok, sorted(legs), legs, start, day0 - dt.timedelta(minutes=1)) if start < day0 else []
