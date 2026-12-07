@@ -1310,6 +1310,8 @@
       if (!E.some((x) => x.expiry === stExp)) stExp = E[0].expiry;
       const X = E.find((x) => x.expiry === stExp);
       const spot = X.spot ?? I.spot; const upd = I.updated || X.updated;
+      const mcx = I.exchange === 'MCX'; const ofWhat = mcx ? `${X.underlying || nm + ' future'}` : nm;
+      const [o0, c0] = (I.hours || ['09:15', '15:30']).map((h) => { const [a, b] = h.split(':').map(Number); return a * 60 + b; }); const SL = c0 - o0;
       // expiry picker
       const ep = $('#lv-st-exp');
       ep.replaceChildren(...E.map((x) => { const b = el('button', '', exLbl(x)); b.type = 'button'; b.dataset.v = x.expiry; b.setAttribute('aria-pressed', x.expiry === stExp ? 'true' : 'false');
@@ -1319,7 +1321,7 @@
       const c2 = $('#lv-st-chg'); const dX = ok(X.prev_close) ? X.value - X.prev_close : null;
       c2.textContent = dX == null ? '' : `${dX >= 0 ? '+' : '−'}${F.inr(Math.abs(dX))} (${F.pct(dX / X.prev_close * 100, 1)})`;
       c2.className = 'chg ' + signCls(dX);
-      $('#lv-st-legs').textContent = `vs previous close ₹${ok(X.prev_close) ? F.inr(X.prev_close) : '—'} · ${F.inr(X.strike, 0)} CE ₹${F.inr(X.ce)} + PE ₹${F.inr(X.pe)} · ${X.pct_spot.toFixed(2)}% of ${nm} ${F.inr(spot)}`;
+      $('#lv-st-legs').textContent = `vs previous close ₹${ok(X.prev_close) ? F.inr(X.prev_close) : '—'} · ${F.inr(X.strike, 0)} CE ₹${F.inr(X.ce)} + PE ₹${F.inr(X.pe)} · ${X.pct_spot.toFixed(2)}% of ${ofWhat} ${F.inr(spot)}`;
       $('#lv-st-note').textContent = `Expiry ${F.day(X.expiry)}${X.monthly ? ' (monthly)' : ''} · ${X.dte === 0 ? 'expiry day' : X.dte + (X.dte === 1 ? ' day' : ' days') + ' left'} · ${(X.stale || I.stale) ? 'last good ' : ''}${istFmt(upd, { hour: 'numeric', minute: '2-digit' })} IST`;
       // every expiry side by side
       makeTable($('#lv-st-tbl'), [
@@ -1329,7 +1331,7 @@
         { key: 'ce', label: 'CE', num: true, sort: false, fmt: (v) => F.inr(v) },
         { key: 'pe', label: 'PE', num: true, sort: false, fmt: (v) => F.inr(v) },
         { key: 'value', label: 'Straddle', num: true, sort: false, fmt: (v) => '₹' + F.inr(v) },
-        { key: 'pct_spot', label: `% of ${nm}`, num: true, sort: false, fmt: (v) => (ok(v) ? v.toFixed(2) + '%' : '—') },
+        { key: 'pct_spot', label: mcx ? '% of future' : `% of ${nm}`, num: true, sort: false, fmt: (v) => (ok(v) ? v.toFixed(2) + '%' : '—') },
         { key: 'chg', label: 'vs prev close', num: true, sort: false, get: (r) => (ok(r.prev_close) ? (r.value / r.prev_close - 1) * 100 : null), fmt: (v) => (ok(v) ? signed(v, (x) => F.pct(x, 1)) : '—') },
       ]).set(E);
       $$('#lv-st-tbl tbody tr').forEach((tr, k) => { tr.style.cursor = 'pointer'; if (E[k].expiry === stExp) tr.style.fontWeight = '600';
@@ -1337,25 +1339,25 @@
       chart($('#lv-st-chart'), (node, w) => {
         const S = X.series || [];
         if (!S.length) { node.replaceChildren(el('p', 'empty', 'No straddle prices yet for this expiry.')); return; }
-        // trading-time axis: each session is 375 minutes (09:15-15:30), nights and weekends squeezed out
+        // trading-time axis: each session (NSE 09:15-15:30, MCX 09:00-23:55) laid end to end, nights and weekends squeezed out
         const ist = (t) => new Date(t * 1000 + IST_MS);
         const dkey = (d) => d.toISOString().slice(0, 10);
         const days = [...new Set(S.map((p) => dkey(ist(p[0]))))];
         for (let d = new Date(days[days.length - 1] + 'T00:00:00Z'); dkey(d) < X.expiry;) {   // weekdays still to go until expiry
           d = new Date(+d + 864e5); if (d.getUTCDay() % 6) days.push(dkey(d));
         }
-        const fake = (t) => { const d = ist(t); const mins = d.getUTCHours() * 60 + d.getUTCMinutes() - 555; return new Date((days.indexOf(dkey(d)) * 375 + Math.max(0, Math.min(375, mins))) * 6e4); };
+        const fake = (t) => { const d = ist(t); const mins = d.getUTCHours() * 60 + d.getUTCMinutes() - o0; return new Date((days.indexOf(dkey(d)) * SL + Math.max(0, Math.min(SL, mins))) * 6e4); };
         const xs = S.map((p) => fake(p[0]));
-        const endX = new Date(days.length * 375 * 6e4);
+        const endX = new Date(days.length * SL * 6e4);
         const dayLbl = (k) => d3.utcFormat('%a %-d %b')(new Date(k + 'T00:00:00Z'));
         lineChart(node, w, {
           height: 240, label: `${nm} ATM straddle over the life of this expiry, 15-minute prices`, x: [...xs, endX],
           series: [{ name: 'ATM straddle', color: 'var(--accent)', width: 2, v: [...S.map((p) => p[1]), null] }],
           yFmt: d3.format(',.0f'), tipFmt: (v) => '₹' + F.inr(v),
-          xTicks: (n) => { const step = Math.max(1, Math.ceil(days.length / n)); return days.map((d, k) => new Date(k * 375 * 6e4)).filter((d, k) => k % step === 0); },
-          xFmt: (d) => dayLbl(days[Math.round(+d / 6e4 / 375)] || days[0]),
+          xTicks: (n) => { const step = Math.max(1, Math.ceil(days.length / n)); return days.map((d, k) => new Date(k * SL * 6e4)).filter((d, k) => k % step === 0); },
+          xFmt: (d) => dayLbl(days[Math.round(+d / 6e4 / SL)] || days[0]),
           tipX: (d) => { const k = xs.findIndex((x) => +x === +d); return k < 0 ? 'Expiry' : d3.utcFormat('%a %-d %b, %H:%M IST')(ist(S[k][0])); },
-          tipExtra: (k) => (S[k] ? [['Strike', F.inr(S[k][2], 0)], [nm, F.inr(S[k][3])]] : []),
+          tipExtra: (k) => (S[k] ? [['Strike', F.inr(S[k][2], 0)], [mcx ? 'Future' : nm, F.inr(S[k][3])]] : []),
         });
       });
       redraw($('#lv-st-chart'));

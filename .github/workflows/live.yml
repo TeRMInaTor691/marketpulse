@@ -1,13 +1,12 @@
-# Refresh the "Live today" page (live.json on the 'live' branch) every 15 minutes in NSE market hours.
-# 09:15-15:30 IST = 03:45-10:00 UTC, Mon-Fri. GitHub may start scheduled runs a few minutes late.
+# Refresh the "Live today" page (live.json on the 'live' branch) every 15 minutes, 09:00 IST to midnight, Mon-Fri
+# (NSE 09:15-15:30, MCX 09:00-23:55 for the commodity straddles). GitHub may start scheduled runs a few minutes late.
 # The rest of the site is end-of-day data, published by the 21:15 IST Claude routine.
 name: Live refresh
 on:
   schedule:
-    - cron: '45 3 * * 1-5'
-    - cron: '*/15 4-9 * * 1-5'
-    - cron: '0 10 * * 1-5'
-    - cron: '30 10-15 * * 1-5'   # 16:00-21:00 IST hourly: finishes the one-time straddle history backfill after the close
+    - cron: '30,45 3 * * 1-5'      # 09:00, 09:15 IST (MCX opens 09:00, NSE 09:15)
+    - cron: '*/15 4-17 * * 1-5'    # 09:30-23:15 IST every 15 minutes (NSE to 15:30, MCX to 23:55)
+    - cron: '0,15,30 18 * * 1-5'   # 23:30, 23:45, 00:00 IST: MCX's last prints
   workflow_dispatch:
 permissions:
   contents: write

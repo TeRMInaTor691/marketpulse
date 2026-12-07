@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Add live ATM straddles to live.json for every expiry up to the current monthly one (Nifty weeklies + monthly; Bank Nifty monthly). Stdlib only.
+"""Add live ATM straddles to live.json for every expiry up to the current monthly one: Nifty (weeklies + monthly), Bank Nifty, and MCX crude oil, gold and silver (options on futures: ATM measured against the underlying future). Stdlib only.
 
 Usage: straddle.py LIVE_JSON PREV_LIVE_JSON
   LIVE_JSON       the snapshot live.py just wrote; gets a "straddles" key {NIFTY: {...}, BANKNIFTY: {...}}
@@ -15,8 +15,15 @@ LIVE, PREV = sys.argv[1], sys.argv[2]
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
 ROOT = "https://apiconnect.angelone.in"
 SCRIP = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json"
-# option name in Angel's instrument list, label, NSE index token
-UNDERLYINGS = [("NIFTY", "Nifty", "99926000"), ("BANKNIFTY", "Bank Nifty", "99926009")]
+# name in Angel's instrument list, label, option exchange + type, price source (an NSE index, or None = the MCX future
+# underlying each option expiry: the nearest future expiring on/after it), trading hours IST
+UNDERLYINGS = [
+    dict(name="NIFTY", label="Nifty", exch="NFO", itype="OPTIDX", index="99926000", hours=("09:15", "15:30")),
+    dict(name="BANKNIFTY", label="Bank Nifty", exch="NFO", itype="OPTIDX", index="99926009", hours=("09:15", "15:30")),
+    dict(name="CRUDEOIL", label="Crude oil", exch="MCX", itype="OPTFUT", index=None, hours=("09:00", "23:55")),
+    dict(name="GOLD", label="Gold", exch="MCX", itype="OPTFUT", index=None, hours=("09:00", "23:55")),
+    dict(name="SILVER", label="Silver", exch="MCX", itype="OPTFUT", index=None, hours=("09:00", "23:55")),
+]
 HIST_DAYS = 35            # look back this far before expiry; the chart starts at the first candle where both legs traded
 BUDGET_S = 150            # cap on historical-API time per run
 MAX_CALLS = 8             # historical-API calls per index per run (Angel throttles hard); the one-time backfill resumes next run
@@ -87,7 +94,7 @@ def ffill(c, t):
     return c[best] if best is not None else None
 
 
-def points(key, jwt, spot, strikes, legs, only=None):
+def points(key, jwt, spot, strikes, legs, only=None, exch="NFO"):
     """ATM straddle on 15-minute candles: at each candle the strike nearest the index close, CE close + PE close.
     spot = {epoch: index close}; only = restrict to these strikes (backfill)."""
     atm = {t: min(strikes, key=lambda k: abs(k - v)) for t, v in spot.items()}
@@ -96,10 +103,10 @@ def points(key, jwt, spot, strikes, legs, only=None):
         if only is not None and k not in only:
             continue
         ts = sorted(t for t in atm if atm[t] == k)
-        frm = dt.datetime.combine(dt.datetime.fromtimestamp(ts[0], IST).date(), dt.time(9, 15), IST)
+        frm = dt.datetime.combine(dt.datetime.fromtimestamp(ts[0], IST).date(), dt.time(9, 0), IST)
         to = dt.datetime.fromtimestamp(ts[-1], IST) + dt.timedelta(minutes=15)
-        ce = candles(key, jwt, "NFO", legs[k]["CE"], frm, to)
-        pe = candles(key, jwt, "NFO", legs[k]["PE"], frm, to)
+        ce = candles(key, jwt, exch, legs[k]["CE"], frm, to)
+        pe = candles(key, jwt, exch, legs[k]["PE"], frm, to)
         for t in ts:
             a, b = ffill(ce, t), ffill(pe, t)
             if a is not None and b is not None:
@@ -107,70 +114,92 @@ def points(key, jwt, spot, strikes, legs, only=None):
     return out
 
 
-def one(key, jwt, master, name, label, spot_tok, old, session):
-    """Every expiry of this index up to and including the current monthly expiry."""
-    spot = float(quotes(key, jwt, {"NSE": [spot_tok]})[spot_tok]["ltp"])
+def one(key, jwt, master, U, old, session):
+    """Every expiry of this underlying up to and including the current monthly expiry."""
+    name, exch = U["name"], U["exch"]
     now = dt.datetime.now(IST)
-    chain = {}   # expiry -> strike -> {"CE": token, "PE": token}
+    h0, h1 = (dt.time(*map(int, x.split(":"))) for x in U["hours"])
+    day0 = dt.datetime.combine(now.date(), h0, IST)
+    in_market = now.weekday() < 5 and day0 <= now <= dt.datetime.combine(now.date(), h1, IST) + dt.timedelta(minutes=5)
+    chain, futs = {}, []   # expiry -> strike -> {"CE": token, "PE": token}; MCX futures (expiry, token, symbol)
     for r in master:
-        if r.get("name") == name and r.get("instrumenttype") == "OPTIDX" and r.get("exch_seg") == "NFO":
-            exp = dt.datetime.strptime(r["expiry"], "%d%b%Y").date()
-            if exp >= now.date():
-                chain.setdefault(exp, {}).setdefault(float(r["strike"]) / 100, {})[r["symbol"][-2:]] = r["token"]
+        if r.get("name") != name or r.get("exch_seg") != exch:
+            continue
+        if r.get("instrumenttype") == U["itype"]:
+            e = dt.datetime.strptime(r["expiry"], "%d%b%Y").date()
+            if e >= now.date():
+                chain.setdefault(e, {}).setdefault(float(r["strike"]) / 100, {})[r["symbol"][-2:]] = r["token"]
+        elif r.get("instrumenttype") == "FUTCOM":
+            futs.append((dt.datetime.strptime(r["expiry"], "%d%b%Y").date(), r["token"], r["symbol"]))
     near = min(chain)
     monthly = max(e for e in chain if (e.year, e.month) == (near.year, near.month))   # last expiry of the nearest expiry's month
     exps = sorted(e for e in chain if e <= monthly)
+    src = {}   # expiry -> (exchange, token, symbol) of the price the ATM strike is measured against
+    for e in exps:
+        if U["index"]:
+            src[e] = ("NSE", U["index"], U["label"])
+        else:
+            f = min((x for x in futs if x[0] >= e), default=None)
+            if f:
+                src[e] = (exch, f[1], f[2])
+    exps = [e for e in exps if e in src]
+    sq = {}
+    for x, t, _ in set(src.values()):
+        sq.setdefault(x, []).append(t)
+    sq = quotes(key, jwt, sq)
+    spot = {e: float(sq[src[e][1]]["ltp"]) for e in exps}
     legs = {e: {k: v for k, v in chain[e].items() if "CE" in v and "PE" in v} for e in exps}
-    atm = {e: min(legs[e], key=lambda k: abs(k - spot)) for e in exps}
-    q = quotes(key, jwt, {"NFO": [legs[e][atm[e]][x] for e in exps for x in ("CE", "PE")]})
+    atm = {e: min(legs[e], key=lambda k: abs(k - spot[e])) for e in exps}
+    q = quotes(key, jwt, {exch: [legs[e][atm[e]][x] for e in exps for x in ("CE", "PE")]})
     olds = {x.get("expiry"): x for x in (old or {}).get("expiries", [])}
-    day0 = dt.datetime.combine(now.date(), dt.time(9, 15), IST)
-    in_market = now.weekday() < 5 and day0 <= now <= day0 + dt.timedelta(hours=6, minutes=20)
 
     # today's line comes from each run's live quote (no candle calls); the older history is a one-time candle backfill
     rows = []
     for e in exps:
         o = olds.get(e.isoformat(), {})
-        start = dt.datetime.combine(e - dt.timedelta(days=HIST_DAYS), dt.time(9, 15), IST)
+        start = dt.datetime.combine(e - dt.timedelta(days=HIST_DAYS), h0, IST)
         bf = o.get("bf") or {"until": day0.isoformat(), "done": [], "complete": start >= day0}
-        rows.append([e, list(o.get("series", [])), [], start, bf])
+        rows.append([e, list(o.get("series", [])), start, bf])
 
     # backfill: older days a few strikes per run, most recent first, within MAX_CALLS / BUDGET_S
-    pending = [r for r in rows if not r[4]["complete"]]
-    sp_all = {int(t): v for t, v in ((old or {}).get("spot_past") or [])}
-    if pending and CALLS[0] < MAX_CALLS:
-        frm = min(r[3] for r in pending); until = max(dt.datetime.fromisoformat(r[4]["until"]) for r in pending)
+    past = {t: {int(a): v for a, v in pts} for t, pts in ((old or {}).get("spot_past") or {}).items()} if isinstance((old or {}).get("spot_past"), dict) else {}
+    for e, keep, start, bf in rows:
+        if bf["complete"] or CALLS[0] >= MAX_CALLS:
+            continue
+        x, tok, _ = src[e]
+        until = dt.datetime.fromisoformat(bf["until"])
         try:
-            if not sp_all or min(sp_all) > frm.timestamp() + 86400 or max(sp_all) < until.timestamp() - 86400 * 4:
-                sp_all = candles(key, jwt, "NSE", spot_tok, frm, until - dt.timedelta(minutes=1))
-            for e, keep, _, start, bf in pending:
-                u = dt.datetime.fromisoformat(bf["until"]).timestamp()
-                sp = {t: v for t, v in sp_all.items() if start.timestamp() <= t < u}
-                atm_t = {t: min(legs[e], key=lambda k: abs(k - v)) for t, v in sp.items()}
-                todo = sorted({k for k in atm_t.values() if k not in bf["done"]}, key=lambda k: -max(t for t in atm_t if atm_t[t] == k))
-                for k in todo:
-                    keep += points(key, jwt, sp, sorted(legs[e]), legs[e], only={k})
-                    bf["done"].append(k)
-                bf["complete"] = True
-        except Exception as x:
-            print(f"WARN {name} backfill paused: {x}")
+            sp_all = past.get(tok, {})
+            if not sp_all or min(sp_all) > start.timestamp() + 86400 or max(sp_all) < until.timestamp() - 86400 * 4:
+                sp_all = past[tok] = candles(key, jwt, x, tok, start, until - dt.timedelta(minutes=1))
+            sp = {t: v for t, v in sp_all.items() if start.timestamp() <= t < until.timestamp()}
+            atm_t = {t: min(legs[e], key=lambda k: abs(k - v)) for t, v in sp.items()}
+            todo = sorted({k for k in atm_t.values() if k not in bf["done"]}, key=lambda k: -max(t for t in atm_t if atm_t[t] == k))
+            for k in todo:
+                keep += points(key, jwt, sp, sorted(legs[e]), legs[e], only={k}, exch=exch)
+                bf["done"].append(k)
+            bf["complete"] = True
+        except Exception as err:
+            print(f"WARN {name} {e} backfill paused: {err}")
 
     out = []
-    for e, keep, today_pts, start, bf in rows:
+    for e, keep, start, bf in rows:
         ce, pe = q[legs[e][atm[e]]["CE"]], q[legs[e][atm[e]]["PE"]]
         val = round(float(ce["ltp"]) + float(pe["ltp"]), 2)
         series = sorted({p[0]: p for p in keep}.values())
         if in_market and (not series or int(now.timestamp()) - series[-1][0] > 60):
-            series.append([int(now.timestamp()), val, atm[e], round(spot, 2)])
+            series.append([int(now.timestamp()), val, atm[e], round(spot[e], 2)])
         pclose = float(ce.get("close") or 0) + float(pe.get("close") or 0)   # previous close of today's ATM pair
-        print(f"OK straddle {name} {e} {atm[e]:.0f} CE {ce['ltp']} + PE {pe['ltp']} = {val} points={len(series)}"
-              f" from {dt.datetime.fromtimestamp(series[0][0], IST):%d %b %H:%M} backfill={'done' if bf['complete'] else str(len(bf['done'])) + ' strikes'}")
+        print(f"OK straddle {name} {e} {atm[e]:g} CE {ce['ltp']} + PE {pe['ltp']} = {val} vs {src[e][2]} {spot[e]} points={len(series)}"
+              f" backfill={'done' if bf['complete'] else str(len(bf['done'])) + ' strikes'}")
         out.append({"expiry": e.isoformat(), "dte": (e - now.date()).days, "monthly": e == monthly, "strike": atm[e],
                     "ce": float(ce["ltp"]), "pe": float(pe["ltp"]), "value": val, "prev_close": round(pclose, 2) or None,
-                    "pct_spot": round(val / spot * 100, 3), "series": series, "bf": bf})
-    return {"label": label, "updated": now.isoformat(timespec="seconds"), "session": session, "source": "Angel One SmartAPI",
-            "spot": round(spot, 2), "expiries": out,
-            "spot_past": sorted(sp_all.items()) if any(not r["bf"]["complete"] for r in out) else []}
+                    "spot": round(spot[e], 2), "underlying": src[e][2],
+                    "pct_spot": round(val / spot[e] * 100, 3), "series": series, "bf": bf})
+    pending = {src[e][1] for e, _, _, bf in rows if not bf["complete"]}
+    return {"label": U["label"], "updated": now.isoformat(timespec="seconds"), "session": session, "source": "Angel One SmartAPI",
+            "exchange": "MCX" if exch == "MCX" else "NSE", "hours": list(U["hours"]), "spot": round(spot[exps[0]], 2), "expiries": out,
+            "spot_past": {t: sorted(v.items()) for t, v in past.items() if t in pending}}
 
 
 def previous(prev):
@@ -196,10 +225,11 @@ def main():
     DEADLINE[0] = time.time() + BUDGET_S; CALLS[0] = 0
     session = live.get("session") or dt.datetime.now(IST).date().isoformat()
     out = {}
-    for name, label, tok in UNDERLYINGS:
+    for U in UNDERLYINGS:
+        name = U["name"]
         try:
             CALLS[0] = 0
-            out[name] = one(key, jwt, master, name, label, tok, old.get(name), session)
+            out[name] = one(key, jwt, master, U, old.get(name), session)
         except Exception as e:   # keep the last good one, marked stale
             print(f"WARN straddle {name}: {type(e).__name__}: {e}")
             if old.get(name):
