@@ -18,6 +18,9 @@ SCRIP = "https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMas
 # option name in Angel's instrument list, label, NSE index token
 UNDERLYINGS = [("NIFTY", "Nifty", "99926000"), ("BANKNIFTY", "Bank Nifty", "99926009")]
 HIST_DAYS = 35            # look back this far before expiry; the chart starts at the first candle where both legs traded
+BUDGET_S = 480            # hard cap on historical-API time per run (today's candles for every index come first)
+BACKFILL_S = 120          # per index per run for older history, which is backfilled a few strikes per run
+DEADLINE = [0.0]
 
 
 def load(p):
@@ -58,41 +61,47 @@ def candles(key, jwt, exch, tok, frm, to):
     """15-minute closes {epoch_of_candle_start: close} between two IST datetimes."""
     body = {"exchange": exch, "symboltoken": tok, "interval": "FIFTEEN_MINUTE",
             "fromdate": frm.strftime("%Y-%m-%d %H:%M"), "todate": to.strftime("%Y-%m-%d %H:%M")}
-    key = os.environ.get("ANGEL_HIST_API_KEY", "").strip() or key   # Angel issues historical access on its own app key
-    for wait in (2, 6, 15, 30, 60):   # Angel throttles the historical API hard: pace every call, back off when refused
+    key = os.environ.get("ANGEL_HIST_API_KEY", "").strip() or key   # optional separate key for historical data
+    for wait in (2, 6, 15, 30):   # Angel throttles the historical API hard: pace every call, back off when refused
+        if time.time() + wait > DEADLINE[0]:
+            raise TimeoutError("history time budget used up")
         time.sleep(wait)
         try:
             d = post("/rest/secure/angelbroking/historical/v1/getCandleData", body, key, jwt) or []
             break
         except RuntimeError as e:
-            if not any(m in str(e) for m in ("access rate", "AB1021", "Too many")) or wait == 60:
+            if not any(m in str(e) for m in ("access rate", "AB1021", "Too many")) or wait == 30:
                 raise
     return {int(dt.datetime.fromisoformat(c[0]).timestamp()): float(c[4]) for c in d}
 
 
-def history(key, jwt, spot, strikes, legs, frm, to):
+def ffill(c, t):
+    """close of the last candle at or before t on the same day (an option may not trade in every 15 minutes)"""
+    day = dt.datetime.fromtimestamp(t, IST).date()
+    best = None
+    for u in c:
+        if u <= t and dt.datetime.fromtimestamp(u, IST).date() == day and (best is None or u > best):
+            best = u
+    return c[best] if best is not None else None
+
+
+def points(key, jwt, spot, strikes, legs, only=None):
     """ATM straddle on 15-minute candles: at each candle the strike nearest the index close, CE close + PE close.
-    spot = {epoch: index close} (fetched once per index and shared by every expiry)."""
-    ts = [t for t in sorted(spot) if frm.timestamp() <= t <= to.timestamp()]
-    atm = {t: min(strikes, key=lambda k: abs(k - spot[t])) for t in ts}
-    leg = {}
+    spot = {epoch: index close}; only = restrict to these strikes (backfill)."""
+    atm = {t: min(strikes, key=lambda k: abs(k - v)) for t, v in spot.items()}
+    out = []
     for k in sorted(set(atm.values())):
-        leg[k] = (candles(key, jwt, "NFO", legs[k]["CE"], frm, to), candles(key, jwt, "NFO", legs[k]["PE"], frm, to))
-    out, last = [], {}
-    for t in ts:
-        k = atm[t]
-        day = dt.datetime.fromtimestamp(t, IST).date()
-        ce, pe = leg[k][0].get(t), leg[k][1].get(t)
-        if ce is None:  # no trade in this candle: carry the strike's last close from the same day
-            ce = last.get((k, "CE", day))
-        if pe is None:
-            pe = last.get((k, "PE", day))
-        if ce is not None:
-            last[(k, "CE", day)] = ce
-        if pe is not None:
-            last[(k, "PE", day)] = pe
-        if ce is not None and pe is not None:
-            out.append([t, round(ce + pe, 2), k, round(spot[t], 2)])
+        if only is not None and k not in only:
+            continue
+        ts = sorted(t for t in atm if atm[t] == k)
+        frm = dt.datetime.combine(dt.datetime.fromtimestamp(ts[0], IST).date(), dt.time(9, 15), IST)
+        to = dt.datetime.fromtimestamp(ts[-1], IST) + dt.timedelta(minutes=15)
+        ce = candles(key, jwt, "NFO", legs[k]["CE"], frm, to)
+        pe = candles(key, jwt, "NFO", legs[k]["PE"], frm, to)
+        for t in ts:
+            a, b = ffill(ce, t), ffill(pe, t)
+            if a is not None and b is not None:
+                out.append([t, round(a + b, 2), k, round(spot[t], 2)])
     return out
 
 
@@ -111,51 +120,66 @@ def one(key, jwt, master, name, label, spot_tok, old, session):
     exps = sorted(e for e in chain if e <= monthly)
     legs = {e: {k: v for k, v in chain[e].items() if "CE" in v and "PE" in v} for e in exps}
     atm = {e: min(legs[e], key=lambda k: abs(k - spot)) for e in exps}
-    toks = [legs[e][atm[e]][x] for e in exps for x in ("CE", "PE")]
-    q = quotes(key, jwt, {"NFO": toks})
-
+    q = quotes(key, jwt, {"NFO": [legs[e][atm[e]][x] for e in exps for x in ("CE", "PE")]})
     olds = {x.get("expiry"): x for x in (old or {}).get("expiries", [])}
-    if old and old.get("expiry") and old["expiry"] not in olds:   # single-expiry format from before
-        olds[old["expiry"]] = old
     day0 = dt.datetime.combine(now.date(), dt.time(9, 15), IST)
-    first = min(dt.datetime.combine(e - dt.timedelta(days=HIST_DAYS), dt.time(9, 15), IST) for e in exps)
-    need_past = any(not (olds.get(e.isoformat(), {}).get("past_day") == now.date().isoformat()
-                         and any(p[0] < day0.timestamp() for p in olds[e.isoformat()].get("series", []))) for e in exps)
-    spot_c = {}
-    try:   # index candles once for every expiry: from the earliest look-back if any expiry needs its past, else today only
-        spot_c = candles(key, jwt, "NSE", spot_tok, first if need_past else day0, now)
-    except Exception as e:
-        print(f"WARN {name} index candles: {e}")
 
-    out = []
+    # 1) today's 15-minute candles for every expiry (always first, so the chart stays current)
+    spot_today = {}
+    if now > day0:
+        try:
+            spot_today = candles(key, jwt, "NSE", spot_tok, day0, now)
+        except Exception as x:
+            print(f"WARN {name} index candles today: {x}")
+    rows = []
     for e in exps:
         o = olds.get(e.isoformat(), {})
+        keep = [p for p in o.get("series", []) if p[0] < day0.timestamp()]   # earlier days are final: never refetched
+        try:
+            today_pts = points(key, jwt, spot_today, sorted(legs[e]), legs[e]) if spot_today else []
+        except Exception as x:
+            print(f"WARN {name} {e} today: {x}")
+            today_pts = [p for p in o.get("series", []) if p[0] >= day0.timestamp()]
+        start = dt.datetime.combine(e - dt.timedelta(days=HIST_DAYS), dt.time(9, 15), IST)
+        bf = o.get("bf") or {"until": day0.isoformat(), "done": [], "complete": start >= day0}
+        rows.append([e, keep, today_pts, start, bf])
+
+    # 2) backfill older days a few strikes per run (most recent first), within the time budget
+    spot_past = {}
+    hard = DEADLINE[0]
+    DEADLINE[0] = min(hard, time.time() + BACKFILL_S)
+    for e, keep, _, start, bf in rows:
+        if bf["complete"] or time.time() > DEADLINE[0]:
+            continue
+        until = dt.datetime.fromisoformat(bf["until"])
+        try:
+            if not spot_past or min(spot_past) > start.timestamp():
+                frm = min(r[3] for r in rows if not r[4]["complete"])
+                spot_past = candles(key, jwt, "NSE", spot_tok, frm, until - dt.timedelta(minutes=1))
+            sp = {t: v for t, v in spot_past.items() if start.timestamp() <= t < until.timestamp()}
+            atm_t = {t: min(legs[e], key=lambda k: abs(k - v)) for t, v in sp.items()}
+            todo = sorted({k for k in atm_t.values() if k not in bf["done"]}, key=lambda k: -max(t for t in atm_t if atm_t[t] == k))
+            for k in todo:
+                keep += points(key, jwt, sp, sorted(legs[e]), legs[e], only={k})
+                bf["done"].append(k)
+            bf["complete"] = True
+        except Exception as x:
+            print(f"WARN {name} {e} backfill paused ({len(bf['done'])} strikes done): {x}")
+    DEADLINE[0] = hard
+
+    out = []
+    for e, keep, today_pts, start, bf in rows:
         ce, pe = q[legs[e][atm[e]]["CE"]], q[legs[e][atm[e]]["PE"]]
         val = round(float(ce["ltp"]) + float(pe["ltp"]), 2)
-        start = dt.datetime.combine(e - dt.timedelta(days=HIST_DAYS), dt.time(9, 15), IST)
-        past_day = o.get("past_day")
-        past = [p for p in o.get("series", []) if p[0] < day0.timestamp()]
-        if not (past_day == now.date().isoformat() and (past or start >= day0)):
-            try:
-                if not any(t < day0.timestamp() for t in spot_c):
-                    raise RuntimeError("no index candles")
-                past = history(key, jwt, spot_c, sorted(legs[e]), legs[e], start, day0 - dt.timedelta(minutes=1)) if start < day0 else []
-                past_day = now.date().isoformat()   # only marked done when the fetch worked, so a failure retries next run
-            except Exception as x:
-                print(f"WARN {name} {e} history: {x}")
-        try:
-            today_pts = history(key, jwt, spot_c, sorted(legs[e]), legs[e], day0, now) if spot_c and now > day0 else []
-        except Exception as x:
-            print(f"WARN {name} {e} today: {x}"); today_pts = []
-        series = past + today_pts
+        series = sorted({p[0]: p for p in keep + today_pts}.values())
         if not series or int(now.timestamp()) - series[-1][0] > 60:
             series.append([int(now.timestamp()), val, atm[e], round(spot, 2)])
         pclose = float(ce.get("close") or 0) + float(pe.get("close") or 0)   # previous close of today's ATM pair
         print(f"OK straddle {name} {e} {atm[e]:.0f} CE {ce['ltp']} + PE {pe['ltp']} = {val} points={len(series)}"
-              f" from {dt.datetime.fromtimestamp(series[0][0], IST):%d %b %H:%M}")
+              f" from {dt.datetime.fromtimestamp(series[0][0], IST):%d %b %H:%M} backfill={'done' if bf['complete'] else str(len(bf['done'])) + ' strikes'}")
         out.append({"expiry": e.isoformat(), "dte": (e - now.date()).days, "monthly": e == monthly, "strike": atm[e],
                     "ce": float(ce["ltp"]), "pe": float(pe["ltp"]), "value": val, "prev_close": round(pclose, 2) or None,
-                    "pct_spot": round(val / spot * 100, 3), "series": series, "past_day": past_day})
+                    "pct_spot": round(val / spot * 100, 3), "series": series, "bf": bf})
     return {"label": label, "updated": now.isoformat(timespec="seconds"), "session": session, "source": "Angel One SmartAPI",
             "spot": round(spot, 2), "expiries": out}
 
@@ -180,6 +204,7 @@ def main():
     jwt = post("/rest/auth/angelbroking/user/v1/loginByPassword",
                {"clientcode": env["CLIENT_ID"], "password": env["PIN"], "totp": totp(env["TOTP_SECRET"])}, key)["jwtToken"]
     master = json.loads(urllib.request.urlopen(SCRIP, timeout=120).read())
+    DEADLINE[0] = time.time() + BUDGET_S
     session = live.get("session") or dt.datetime.now(IST).date().isoformat()
     out = {}
     for name, label, tok in UNDERLYINGS:
