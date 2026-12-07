@@ -1253,7 +1253,7 @@
     return best;
   }
   let livePick = 'Nifty 50';
-  let stPick = 'NIFTY';
+  let stPick = 'NIFTY', stExp = null;
   function liveIdx(L, n) { return (L.indices || []).find((i) => i.name === n); }
   function renderLive() {
     const L = D.live; if (!L) { errMsg($('#lv-status'), 'Live prices are not available right now.'); return; }
@@ -1297,19 +1297,43 @@
     if (!$('#lv-pick').dataset.bound) { $('#lv-pick').dataset.bound = '1'; seg('lv-pick', (v) => { livePick = v; paintMain(); }); }
     paintMain();
 
-    // ATM straddles (Angel One): Nifty weekly / Bank Nifty monthly
+    // ATM straddles (Angel One): every expiry up to the current monthly, per index
     const SX = L.straddles || (L.straddle ? { NIFTY: L.straddle } : {});
+    const exList = (I) => (I.expiries || (I.expiry ? [I] : []));   // older single-expiry format
     $('#lv-st-card').hidden = !Object.keys(SX).length;
     $$('#lv-st-pick button').forEach((b) => { b.hidden = !SX[b.dataset.v]; });
+    const exLbl = (x) => `${d3.utcFormat('%-d %b')(new Date(x.expiry + 'T00:00:00Z'))}${x.monthly ? ' (M)' : ''}`;
     const paintStraddle = () => {
-      const X = SX[stPick] || SX.NIFTY || Object.values(SX)[0]; if (!X) return;
-      $('#lv-st-title').textContent = `${X.label || 'Nifty'} ATM straddle`;
+      const I = SX[stPick] || SX.NIFTY || Object.values(SX)[0]; if (!I) return;
+      const E = exList(I); if (!E.length) return;
+      const nm = I.label || 'Nifty';
+      if (!E.some((x) => x.expiry === stExp)) stExp = E[0].expiry;
+      const X = E.find((x) => x.expiry === stExp);
+      const spot = X.spot ?? I.spot; const upd = I.updated || X.updated;
+      // expiry picker
+      const ep = $('#lv-st-exp');
+      ep.replaceChildren(...E.map((x) => { const b = el('button', '', exLbl(x)); b.type = 'button'; b.dataset.v = x.expiry; b.setAttribute('aria-pressed', x.expiry === stExp ? 'true' : 'false');
+        b.title = x.monthly ? 'Monthly expiry' : 'Weekly expiry'; b.addEventListener('click', () => { stExp = x.expiry; paintStraddle(); }); return b; }));
+      $('#lv-st-title').textContent = `${nm} ATM straddle`;
       $('#lv-st-val').textContent = '₹' + F.inr(X.value);
       const c2 = $('#lv-st-chg'); const dX = ok(X.prev_close) ? X.value - X.prev_close : null;
       c2.textContent = dX == null ? '' : `${dX >= 0 ? '+' : '−'}${F.inr(Math.abs(dX))} (${F.pct(dX / X.prev_close * 100, 1)})`;
       c2.className = 'chg ' + signCls(dX);
-      $('#lv-st-legs').textContent = `vs previous close ₹${ok(X.prev_close) ? F.inr(X.prev_close) : '—'} · ${F.inr(X.strike, 0)} CE ₹${F.inr(X.ce)} + PE ₹${F.inr(X.pe)} · ${X.pct_spot.toFixed(2)}% of ${X.label === 'Bank Nifty' ? 'Bank Nifty' : 'Nifty'} ${F.inr(X.spot)}`;
-      $('#lv-st-note').textContent = `Expiry ${F.day(X.expiry)} · ${X.dte === 0 ? 'expiry day' : X.dte + (X.dte === 1 ? ' day' : ' days') + ' left'} · ${X.stale ? 'last good ' : ''}${istFmt(X.updated, { hour: 'numeric', minute: '2-digit' })} IST`;
+      $('#lv-st-legs').textContent = `vs previous close ₹${ok(X.prev_close) ? F.inr(X.prev_close) : '—'} · ${F.inr(X.strike, 0)} CE ₹${F.inr(X.ce)} + PE ₹${F.inr(X.pe)} · ${X.pct_spot.toFixed(2)}% of ${nm} ${F.inr(spot)}`;
+      $('#lv-st-note').textContent = `Expiry ${F.day(X.expiry)}${X.monthly ? ' (monthly)' : ''} · ${X.dte === 0 ? 'expiry day' : X.dte + (X.dte === 1 ? ' day' : ' days') + ' left'} · ${(X.stale || I.stale) ? 'last good ' : ''}${istFmt(upd, { hour: 'numeric', minute: '2-digit' })} IST`;
+      // every expiry side by side
+      makeTable($('#lv-st-tbl'), [
+        { key: 'expiry', label: 'Expiry', sort: false, fmt: (v, r) => `${F.day(v)}${r.monthly ? ' · monthly' : ''}` },
+        { key: 'dte', label: 'Days left', num: true, sort: false },
+        { key: 'strike', label: 'ATM strike', num: true, sort: false, fmt: (v) => F.inr(v, 0) },
+        { key: 'ce', label: 'CE', num: true, sort: false, fmt: (v) => F.inr(v) },
+        { key: 'pe', label: 'PE', num: true, sort: false, fmt: (v) => F.inr(v) },
+        { key: 'value', label: 'Straddle', num: true, sort: false, fmt: (v) => '₹' + F.inr(v) },
+        { key: 'pct_spot', label: `% of ${nm}`, num: true, sort: false, fmt: (v) => (ok(v) ? v.toFixed(2) + '%' : '—') },
+        { key: 'chg', label: 'vs prev close', num: true, sort: false, get: (r) => (ok(r.prev_close) ? (r.value / r.prev_close - 1) * 100 : null), fmt: (v) => (ok(v) ? signed(v, (x) => F.pct(x, 1)) : '—') },
+      ]).set(E);
+      $$('#lv-st-tbl tbody tr').forEach((tr, k) => { tr.style.cursor = 'pointer'; if (E[k].expiry === stExp) tr.style.fontWeight = '600';
+        tr.addEventListener('click', () => { stExp = E[k].expiry; paintStraddle(); }); });
       chart($('#lv-st-chart'), (node, w) => {
         const S = X.series || [];
         if (!S.length) { node.replaceChildren(el('p', 'empty', 'No straddle prices yet for this expiry.')); return; }
@@ -1325,18 +1349,18 @@
         const endX = new Date(days.length * 375 * 6e4);
         const dayLbl = (k) => d3.utcFormat('%a %-d %b')(new Date(k + 'T00:00:00Z'));
         lineChart(node, w, {
-          height: 240, label: `${X.label || 'Nifty'} ATM straddle over the life of this expiry, 15-minute prices`, x: [...xs, endX],
+          height: 240, label: `${nm} ATM straddle over the life of this expiry, 15-minute prices`, x: [...xs, endX],
           series: [{ name: 'ATM straddle', color: 'var(--accent)', width: 2, v: [...S.map((p) => p[1]), null] }],
           yFmt: d3.format(',.0f'), tipFmt: (v) => '₹' + F.inr(v),
           xTicks: (n) => { const step = Math.max(1, Math.ceil(days.length / n)); return days.map((d, k) => new Date(k * 375 * 6e4)).filter((d, k) => k % step === 0); },
           xFmt: (d) => dayLbl(days[Math.round(+d / 6e4 / 375)] || days[0]),
           tipX: (d) => { const k = xs.findIndex((x) => +x === +d); return k < 0 ? 'Expiry' : d3.utcFormat('%a %-d %b, %H:%M IST')(ist(S[k][0])); },
-          tipExtra: (k) => (S[k] ? [['Strike', F.inr(S[k][2], 0)], [X.label || 'Nifty', F.inr(S[k][3])]] : []),
+          tipExtra: (k) => (S[k] ? [['Strike', F.inr(S[k][2], 0)], [nm, F.inr(S[k][3])]] : []),
         });
       });
       redraw($('#lv-st-chart'));
     };
-    if (!$('#lv-st-pick').dataset.bound) { $('#lv-st-pick').dataset.bound = '1'; seg('lv-st-pick', (v) => { stPick = v; paintStraddle(); }); }
+    if (!$('#lv-st-pick').dataset.bound) { $('#lv-st-pick').dataset.bound = '1'; seg('lv-st-pick', (v) => { stPick = v; stExp = null; paintStraddle(); }); }
     paintStraddle();
 
     // KPI tiles: broad, VIX, global

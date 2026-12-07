@@ -13,7 +13,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,700&family=IBM+Plex+Mono:wght@400;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
-<link rel="stylesheet" href="assets/style.css?v=202612071430">
+<link rel="stylesheet" href="assets/style.css?v=202612071530">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -130,10 +130,12 @@
           <button type="button" data-v="BANKNIFTY" aria-pressed="false">Bank Nifty</button>
         </div>
       </div>
+      <div class="seg" id="lv-st-exp" role="group" aria-label="Expiry" style="margin:4px 0 8px;flex-wrap:wrap;width:fit-content;max-width:100%"></div>
       <p class="note" id="lv-st-note"></p>
       <div class="hero-figure"><span class="big" id="lv-st-val"></span><span class="chg" id="lv-st-chg"></span><span class="note" id="lv-st-legs"></span></div>
       <div class="chart" id="lv-st-chart" style="min-height:220px"></div>
-      <p class="note">At-the-money call + put of the nearest expiry (Nifty: weekly; Bank Nifty: monthly, as it has no weeklies) over its whole life, on 15-minute candles: at each point the strike closest to the index (hover to see it), so the strike changes as Nifty moves. Market hours only; nights and weekends are squeezed out. Prices from Angel One, refreshed every 15 minutes in market hours. Not investment advice.</p>
+      <div class="tbl-wrap short" style="margin-top:12px"><table id="lv-st-tbl"></table></div>
+      <p class="note">At-the-money call + put for every expiry up to the current monthly one (Nifty: weeklies + monthly; Bank Nifty: monthly only, as it has no weeklies). Pick an expiry, or click a row in the table, to chart it over its whole life, on 15-minute candles: at each point the strike closest to the index (hover to see it), so the strike changes as Nifty moves. Market hours only; nights and weekends are squeezed out. Prices from Angel One, refreshed every 15 minutes in market hours. Not investment advice.</p>
     </div>
 
     <div class="kpis" id="lv-kpis"></div>
@@ -584,6 +586,6 @@
 <div id="tip" hidden></div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.8.5/d3.min.js"></script>
-<script src="assets/app.js?v=202612071430"></script>
+<script src="assets/app.js?v=202612071530"></script>
 </body>
 </html>
