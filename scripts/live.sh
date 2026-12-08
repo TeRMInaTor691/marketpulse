@@ -35,7 +35,7 @@ push_live() {
 interviews() {
   local W=/tmp/iv-main
   git fetch -q --depth 1 origin main || return 1
-  if [[ ! -d $W ]]; then git worktree add -q --detach "$W" origin/main || return 1; else git -C "$W" reset -q --hard origin/main; fi
+  if [[ ! -d $W ]]; then git worktree add -q --detach "$W" origin/main || return 1; else git -C "$W" rebase --abort 2>/dev/null; git -C "$W" reset -q --hard origin/main; fi
   [[ -s /tmp/iv-state.json ]] && cp /tmp/iv-state.json "$W/data/interviews_state.json"   # progress since the last commit
   timeout 600 python3 -I scripts/interviews.py "$W" --budget 420 || return 1
   cp "$W/data/interviews_state.json" /tmp/iv-state.json 2>/dev/null

@@ -1,0 +1,30 @@
+# Management interviews for the Concalls page (scripts/interviews.py -> data/interviews.json).
+# The 15-minute live loop also runs it on weekdays; this covers nights, weekends and the first YouTube API backfill.
+name: Interviews
+on:
+  schedule:
+    - cron: '20 * * * *'     # hourly backup (GitHub's cron is unreliable for this repo)
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: interviews
+  cancel-in-progress: false
+jobs:
+  interviews:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Collect and commit
+        env:
+          YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+        run: |
+          git config user.name "marketpulse interviews"; git config user.email "routine@users.noreply.github.com"
+          python3 -I scripts/interviews.py . --budget 1200
+          git add data/interviews.json data/interviews_state.json
+          git diff --cached --quiet && exit 0
+          git commit -qm "interviews: $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M') IST"
+          for i in 1 2 3; do git push -q origin HEAD:main && exit 0; sleep 5; git pull -q --rebase origin main || { git rebase --abort; exit 1; }; done
