@@ -891,7 +891,7 @@
         ], { sort: { key: 't', dir: -1 } }).set(ivs.slice(0, 5));
         ivBox.append(iw);
       }
-      wrap.before && box.replaceChildren(head, ivBox, el('h4', 'iv-h', 'Earnings calls'), wrap);
+      box.replaceChildren(head, ivBox, el('h4', 'iv-h', 'Earnings calls'), wrap);
     };
     $('#cc-q').addEventListener('change', showCo); $('#cc-q').addEventListener('input', () => { if ($('#cc-q').value.includes(' — ')) showCo(); });
     showCo();
