@@ -1345,7 +1345,8 @@
     return best;
   }
   let livePick = 'Nifty 50';
-  let stPick = 'NIFTY', stExp = null;
+  let stPick = 'NIFTY', stExp = null, stRange = 'all';   // stRange: trading sessions shown on the straddle chart ('all' = whole expiry)
+  try { stRange = localStorage.getItem('mp-st-range') || 'all'; } catch (e) { /* storage blocked */ }
   function liveIdx(L, n) { return (L.indices || []).find((i) => i.name === n); }
   function renderLive() {
     const L = D.live; if (!L) { errMsg($('#lv-status'), 'Live prices are not available right now.'); return; }
@@ -1429,25 +1430,41 @@
       $$('#lv-st-tbl tbody tr').forEach((tr, k) => { tr.style.cursor = 'pointer'; if (E[k].expiry === stExp) tr.style.fontWeight = '600';
         tr.addEventListener('click', () => { stExp = E[k].expiry; paintStraddle(); }); });
       chart($('#lv-st-chart'), (node, w) => {
-        const S = X.series || ((D.liveSeries || {})[stPick] || {})[X.expiry] || [];
+        let S = X.series || ((D.liveSeries || {})[stPick] || {})[X.expiry] || [];
         if (!S.length) { node.replaceChildren(el('p', 'empty', 'No straddle prices yet for this expiry.')); return; }
         // trading-time axis: each session (NSE 09:15-15:30, MCX 09:00-23:55) laid end to end, nights and weekends squeezed out
         const ist = (t) => new Date(t * 1000 + IST_MS);
         const dkey = (d) => d.toISOString().slice(0, 10);
-        const days = [...new Set(S.map((p) => dkey(ist(p[0]))))];
-        for (let d = new Date(days[days.length - 1] + 'T00:00:00Z'); dkey(d) < X.expiry;) {   // weekdays still to go until expiry
-          d = new Date(+d + 864e5); if (d.getUTCDay() % 6) days.push(dkey(d));
+        let days = [...new Set(S.map((p) => dkey(ist(p[0]))))];
+        const zoom = stRange !== 'all';
+        if (zoom) {   // last N trading sessions that have prices
+          days = days.slice(-Math.max(1, +stRange));
+          S = S.filter((p) => days.includes(dkey(ist(p[0]))));
+        } else {
+          for (let d = new Date(days[days.length - 1] + 'T00:00:00Z'); dkey(d) < X.expiry;) {   // weekdays still to go until expiry
+            d = new Date(+d + 864e5); if (d.getUTCDay() % 6) days.push(dkey(d));
+          }
         }
+        const fine = days.length <= 3;   // hour ticks inside the sessions
         const fake = (t) => { const d = ist(t); const mins = d.getUTCHours() * 60 + d.getUTCMinutes() - o0; return new Date((days.indexOf(dkey(d)) * SL + Math.max(0, Math.min(SL, mins))) * 6e4); };
         const xs = S.map((p) => fake(p[0]));
-        const endX = new Date(days.length * SL * 6e4);
+        const endX = new Date((zoom ? Math.max(1, days.length) : days.length) * SL * 6e4);
+        const hh = (m) => { const t = o0 + m; return String(Math.floor(t / 60)).padStart(2, '0') + ':' + String(t % 60).padStart(2, '0'); };
+        const per = { 1: 'today’s session', 2: 'the last 2 sessions', 3: 'the last 3 sessions', 4: 'the last 4 sessions', 5: 'the last week', 10: 'the last 2 weeks', 15: 'the last 3 weeks', 21: 'the last month' }[stRange] || 'the life of this expiry';
         const dayLbl = (k) => d3.utcFormat('%a %-d %b')(new Date(k + 'T00:00:00Z'));
         lineChart(node, w, {
-          height: 240, label: `${nm} ATM straddle over the life of this expiry, 15-minute prices`, x: [...xs, endX],
+          height: 240, label: `${nm} ATM straddle over ${per}`, x: [...xs, endX],
           series: [{ name: 'ATM straddle', color: 'var(--accent)', width: 2, v: [...S.map((p) => p[1]), null] }],
           yFmt: d3.format(',.0f'), tipFmt: (v) => '₹' + F.inr(v),
-          xTicks: (n) => { const step = Math.max(1, Math.ceil(days.length / n)); return days.map((d, k) => new Date(k * SL * 6e4)).filter((d, k) => k % step === 0); },
-          xFmt: (d) => dayLbl(days[Math.round(+d / 6e4 / SL)] || days[0]),
+          xTicks: (n) => {
+            if (!fine) { const step = Math.max(1, Math.ceil(days.length / n)); return days.map((d, k) => new Date(k * SL * 6e4)).filter((d, k) => k % step === 0); }
+            const per1 = Math.max(1, Math.floor(n / days.length)), stepM = [30, 60, 120, 180, 240].find((m) => SL / m <= per1) || 360, out = [];
+            const m0 = (stepM - (o0 % stepM)) % stepM;   // first tick on a round hour (10:00, not 09:15)
+            days.forEach((d, k) => { if (days.length > 1) out.push(new Date(k * SL * 6e4)); for (let m = m0 || (days.length > 1 ? stepM : 0); m < SL; m += stepM) out.push(new Date((k * SL + m) * 6e4)); });
+            return out;
+          },
+          xFmt: (d) => { const mm = Math.round(+d / 6e4), k = Math.floor(mm / SL), m = mm - k * SL;
+            return fine ? (m === 0 && days.length > 1 ? d3.utcFormat('%a %-d')(new Date(days[k] + 'T00:00:00Z')) : hh(m)) : dayLbl(days[k] || days[0]); },
           tipX: (d) => { const k = xs.findIndex((x) => +x === +d); return k < 0 ? 'Expiry' : d3.utcFormat('%a %-d %b, %H:%M IST')(ist(S[k][0])); },
           tipExtra: (k) => (S[k] ? [['Strike', F.inr(S[k][2], 0)], [mcx ? 'Future' : nm, F.inr(S[k][3])]] : []),
         });
@@ -1455,6 +1472,11 @@
       redraw($('#lv-st-chart'));
     };
     if (!$('#lv-st-pick').dataset.bound) { $('#lv-st-pick').dataset.bound = '1'; seg('lv-st-pick', (v) => { stPick = v; stExp = null; paintStraddle(); }); }
+    if (!$('#lv-st-range').dataset.bound) {
+      $('#lv-st-range').dataset.bound = '1';
+      $$('#lv-st-range button').forEach((b) => b.setAttribute('aria-pressed', b.dataset.v === stRange ? 'true' : 'false'));
+      seg('lv-st-range', (v) => { stRange = v; try { localStorage.setItem('mp-st-range', v); } catch (e) { /* blocked */ } paintStraddle(); });
+    }
     paintStraddle();
 
     // KPI tiles: broad, VIX, global

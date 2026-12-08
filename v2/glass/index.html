@@ -135,6 +135,9 @@
         </div>
       </div>
       <div class="seg" id="lv-st-exp" role="group" aria-label="Expiry" style="margin:4px 0 8px;flex-wrap:wrap;width:fit-content;max-width:100%"></div>
+      <div class="seg" id="lv-st-range" role="group" aria-label="Chart period" style="margin:0 0 8px;flex-wrap:wrap;width:fit-content;max-width:100%">
+        <button type="button" data-v="1">1D</button><button type="button" data-v="2">2D</button><button type="button" data-v="3">3D</button><button type="button" data-v="4">4D</button><button type="button" data-v="5">1W</button><button type="button" data-v="10">2W</button><button type="button" data-v="15">3W</button><button type="button" data-v="21">1M</button><button type="button" data-v="all" aria-pressed="true">All</button>
+      </div>
       <p class="note" id="lv-st-note"></p>
       <div class="hero-figure"><span class="big" id="lv-st-val"></span><span class="chg" id="lv-st-chg"></span><span class="note" id="lv-st-legs"></span></div>
       <div class="chart" id="lv-st-chart" style="min-height:220px"></div>
@@ -627,7 +630,7 @@
 
 <script>window.MP_BASE = "../../";</script>
 <script src="../../assets/vendor/d3.min.js?v=7.8.5"></script>
-<script src="../../assets/app.js?v=202612081200"></script>
+<script src="../../assets/app.js?v=202612081400"></script>
 <script src="extra.js?v=1796708149"></script>
 <script src="../common.js?v=1796708149"></script>
 </body>
