@@ -31,11 +31,11 @@ KEEP_DAYS = 400
 UA = "Mozilla/5.0 (MarketPulse interviews collector)"
 
 CUE = re.compile(
-    r"\b(CEO|MD|CFO|COO|CTO|CMD|ED|MD\s*&\s*CEO|Chairman|Chairperson|Chairwoman|Vice[- ]Chairman|Founder|Co-?founder|"
+    r"\b(CEO|MD|CFO|COO|CTO|CMD|MD\s*&\s*CEO|Chairman|Chairperson|Chairwoman|Vice[- ]Chairman|Founder|Co-?founder|"
     r"Managing Director|Executive Director|Whole[- ]?time Director|Joint MD|Group CEO|Group CFO|Management|Mgmt|"
     r"Top Brass|in conversation with|exclusive interview|speaks to|Says (?:Co|Company|Mgmt))\b|सीईओ|एमडी|चेयरमैन|फाउंडर|मैनेजमेंट|बातचीत|खास चर्चा",
     re.I)
-CAPS_CUE = re.compile(r"\b(CEO|MD|CFO|COO|CMD|ED)\b")   # these only count in capitals ("md" / "ed" in normal words don't)
+CAPS_CUE = re.compile(r"\b(CEO|MD|CFO|COO|CMD)\b")   # these only count in capitals ("md" / "ed" in normal words don't)
 
 EXTRA = {   # short forms used on TV -> symbol
     "L&T": "LT", "Larsen": "LT", "M&M": "M&M", "Mahindra & Mahindra": "M&M", "HUL": "HINDUNILVR", "Hindustan Unilever": "HINDUNILVR",
@@ -53,7 +53,7 @@ EXTRA = {   # short forms used on TV -> symbol
     "Apollo Hospitals": "APOLLOHOSP", "Max Healthcare": "MAXHEALTH", "Info Edge": "NAUKRI", "Naukri": "NAUKRI", "Delhivery": "DELHIVERY",
     "Titan": "TITAN", "RIL": "RELIANCE", "Reliance Industries": "RELIANCE", "ONGC": "ONGC", "Ola Electric": "OLAELEC", "Mamaearth": "HONASA", "Honasa": "HONASA", "Dixon": "DIXON", "Dmart": "DMART", "DMart": "DMART", "Avenue Supermarts": "DMART",
 }
-CAPS_STOP = {"LIVE", "CEO", "CFO", "COO", "CMD", "IPO", "GDP", "RBI", "SEBI", "NSE", "FII", "DII", "USA", "UK", "US", "EU",
+CAPS_STOP = {"LIVE", "CEO", "CFO", "COO", "CMD", "IPO", "GDP", "RBI", "SEBI", "NSE", "FII", "DII", "USA", "UK", "US", "EU", "AGI",
              "AI", "EV", "IT", "FMCG", "PSU", "NEWS", "TV", "MD", "ED", "Q1", "Q2", "Q3", "Q4", "FY", "GST", "UPI", "NBFC", "OMC", "PLI",
              "NEW", "BIG", "TOP", "BUY", "SELL", "HOLD", "WATCH", "OUT", "ALL", "ONE", "FIRST", "BEST", "GOLD", "POWER", "INDIA", "BANK",
              "MARKET", "STOCK", "STOCKS", "NIFTY", "SENSEX", "TRUMP", "IRAN", "CHINA", "WAR", "OIL"}
@@ -125,10 +125,16 @@ ROLE = re.compile(r"\b(CEO|CFO|COO|CTO|CMD|MD|ED|Chairman|Chairperson|Chairwoman
 NOT_MGMT = re.compile(r"\b(Jefferies|CLSA|Morgan Stanley|Goldman|Nomura|Macquarie|Bernstein|Citi|HSBC|UBS|Brokerage|Brokerages|Buy Call|"
                       r"Sell Call|Target Price|Analysts?|Experts?|Expert Analysis|Spotlight|Stocks? To (?:Buy|Watch|Trade)|Shares to Trade|"
                       r"Likely To|Birthday|Wedding|Celebrat\w*|Editor|Cover Story|Closing Trades?|Opening Trades?|Stocks? In News|Can The Stock|"
-                      r"Market Outlook|Market Wrap|Breaking|Stock Rally|Shares? Rally|Top Gainers|Top Losers|Kya Karein)\b", re.I)
+                      r"Market Outlook|Market Wrap|Breaking|Stock Rally|Shares? Rally|Top Gainers|Top Losers|Kya Karein|Listing|Stock Falls|Appointment|"
+                      r"Transition|Leadership Change|Raid\w*|Probe|Steps? Down|Resign\w*|Award|Stock In Action|Share Price)\b", re.I)
 ANCHORS = {"Anuj Singhal", "Anil Singhvi", "Latha Venkatesh", "Shereen Bhan", "Nikunj Dalmia", "Ayesha Faridi", "Sonia Shenoy",
            "Mangalam Maloo", "Prashant Nair", "Tanvir Gill", "Niraj Shah", "Swati Khandelwal", "Business News", "Breaking News",
            "Market News", "Stock Market", "Share Market", "Market Today", "Business Standard", "Zee Business", "Moneycontrol"}
+PERSON_NOT = re.compile(r"Nifty|Sensex|\bStocks?\b|Market|Rally|Promo|Top Stories|Bell\b|Mantra|Trending|Breakdown|Library|Horror|"
+                        r"Analysis|\bvs\.?\b|present|Present|Decoded|Explained|Bullish|Bearish|Upper Circuit|Lower Circuit|Share Price|"
+                        r"Buyback|Visuals|Dead|Crash|Fire|Election|BNP|Paribas|Kotak Institutional|Securities")
+PERSON_BIZ = re.compile(r"\bQ[1-4]\b|FY\d\d|Guidance|Outlook|Margins?|Revenue|EBITDA|Order|Growth|Target|Update|Plans?|Expansion|"
+                        r"Demerger|Capex|Capacity|Launch|Acquisition|Strategy|Roadmap|Results")
 BROKER = re.compile(r"Securities|Broking|Motilal Oswal|Nuvama|Emkay|Anand Rathi|Geojit|Angel One|IIFL|ICICI Securities|Prabhudas|"
                     r"JM Financial|Equirus|Choice International|Kotak|SBI Funds", re.I)
 
@@ -154,13 +160,13 @@ def classify(title, match, names_of):
         if POSSESSIVE.match(title, b) and s not in hit:
             hit.append(s)
     # ET Now style: "Lodha Developers Confident Of ... | Q2 Earnings | Abhishek Lodha | Business News" (a person named after the story)
-    if not hit and not NOT_MGMT.search(title):
+    if not hit and not NOT_MGMT.search(title) and not PERSON_NOT.search(title) and PERSON_BIZ.search(title):
         parts = [x.strip() for x in title.split("|")]
         if len(parts) >= 2 and any(a < len(parts[0]) for _, a, b in sp) and any(
                 re.fullmatch(r"(?:[A-Z][a-z]+\.?\s?|[A-Z]\.\s?){2,3}", x) and x not in ANCHORS for x in parts[1:]):
             hit = [s for s, a, b in sp if a < len(parts[0])][:1]
     if not hit:
-        if NOT_MGMT.search(title) and not role:
+        if NOT_MGMT.search(title):
             return []
         m = CUE.search(blank)
         if not m:
