@@ -47,7 +47,8 @@ def bhav(d):
         return None
     z = zipfile.ZipFile(io.BytesIO(data))
     tot = dict(turnover=0.0, volume=0, trades=0, securities=0, eq=0.0, avgp={})
-    for r in csv.DictReader(io.TextIOWrapper(z.open(z.namelist()[0]), encoding="utf-8", errors="ignore")):
+    text = z.read(z.namelist()[0]).decode("utf-8", "ignore").replace("\r\n", "\n").replace("\r", "\n")   # some NSE files mix line endings
+    for r in csv.DictReader(io.StringIO(text)):
         r = {(k or "").strip(): (v or "").strip() for k, v in r.items()}
         if d >= NEW:
             val, qty, n, ser = r.get("TtlTrfVal"), r.get("TtlTradgVol"), r.get("TtlNbOfTxsExctd"), r.get("SctySrs")
@@ -87,7 +88,7 @@ def delivery(d, avgp):
                     pass
         return s or None
     s = 0.0
-    for r in csv.DictReader(io.StringIO(data.decode("utf-8", "ignore"))):
+    for r in csv.DictReader(io.StringIO(data.decode("utf-8", "ignore").replace("\r\n", "\n").replace("\r", "\n"))):
         r = {(k or "").strip(): (v or "").strip() for k, v in r.items()}
         if r.get("SERIES") != "EQ":
             continue
