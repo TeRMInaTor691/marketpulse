@@ -124,7 +124,8 @@ ROLE = re.compile(r"\b(CEO|CFO|COO|CTO|CMD|MD|ED|Chairman|Chairperson|Chairwoman
                   r"Executive Director|President|Promoter)\b|सीईओ|एमडी|चेयरमैन|फाउंडर")
 NOT_MGMT = re.compile(r"\b(Jefferies|CLSA|Morgan Stanley|Goldman|Nomura|Macquarie|Bernstein|Citi|HSBC|UBS|Brokerage|Brokerages|Buy Call|"
                       r"Sell Call|Target Price|Analysts?|Experts?|Expert Analysis|Spotlight|Stocks? To (?:Buy|Watch|Trade)|Shares to Trade|"
-                      r"Likely To|Birthday|Wedding|Celebrat\w*|Editor)\b", re.I)
+                      r"Likely To|Birthday|Wedding|Celebrat\w*|Editor|Cover Story|Closing Trades?|Opening Trades?|Stocks? In News|Can The Stock|"
+                      r"Market Outlook|Market Wrap|Breaking|Stock Rally|Shares? Rally|Top Gainers|Top Losers|Kya Karein)\b", re.I)
 ANCHORS = {"Anuj Singhal", "Anil Singhvi", "Latha Venkatesh", "Shereen Bhan", "Nikunj Dalmia", "Ayesha Faridi", "Sonia Shenoy",
            "Mangalam Maloo", "Prashant Nair", "Tanvir Gill", "Niraj Shah", "Swati Khandelwal", "Business News", "Breaking News",
            "Market News", "Stock Market", "Share Market", "Market Today", "Business Standard", "Zee Business", "Moneycontrol"}
