@@ -49,7 +49,7 @@ def bhav(d):
     tot = dict(turnover=0.0, volume=0, trades=0, securities=0, eq=0.0, avgp={})
     text = z.read(z.namelist()[0]).decode("utf-8", "ignore").replace("\r\n", "\n").replace("\r", "\n")   # some NSE files mix line endings
     for r in csv.DictReader(io.StringIO(text)):
-        r = {(k or "").strip(): (v or "").strip() for k, v in r.items()}
+        r = {(k or "").strip(): v.strip() for k, v in r.items() if isinstance(v, str)}   # malformed rows: extra fields arrive as a list
         if d >= NEW:
             val, qty, n, ser = r.get("TtlTrfVal"), r.get("TtlTradgVol"), r.get("TtlNbOfTxsExctd"), r.get("SctySrs")
         else:
@@ -89,7 +89,7 @@ def delivery(d, avgp):
         return s or None
     s = 0.0
     for r in csv.DictReader(io.StringIO(data.decode("utf-8", "ignore").replace("\r\n", "\n").replace("\r", "\n"))):
-        r = {(k or "").strip(): (v or "").strip() for k, v in r.items()}
+        r = {(k or "").strip(): v.strip() for k, v in r.items() if isinstance(v, str)}   # malformed rows: extra fields arrive as a list
         if r.get("SERIES") != "EQ":
             continue
         try:
@@ -144,7 +144,7 @@ def main():
         if d.weekday() < 5 and (d.isoformat() not in rows or not rows[d.isoformat()].get("deliv_pct")):
             try:
                 r = day(d)
-            except RuntimeError as e:   # network kept failing: leave the day out, the next run tries again
+            except Exception as e:   # network kept failing or an unreadable file: leave the day out, the next run tries again
                 print("  skip", d, e, flush=True)
                 failed += 1
                 r = False
