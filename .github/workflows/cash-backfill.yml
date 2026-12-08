@@ -1,0 +1,27 @@
+name: Cash volumes backfill
+# One-off: NSE cash-market daily totals since 2016, one job per year; results come back as artifacts (no commits).
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  year:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        year: [2016, 2017, 2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Probe NSE archive
+        run: curl -s --http1.1 -o /dev/null -w "%{http_code}\n" -m 30 https://archives.nseindia.com/content/cm/BhavCopy_NSE_CM_0_0_0_20261204_F_0000.csv.zip
+      - name: Collect ${{ matrix.year }}
+        run: |
+          mkdir -p out
+          python3 -I scripts/cash_backfill.py out --from ${{ matrix.year }}-01-01 --to ${{ matrix.year }}-12-31
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cash-${{ matrix.year }}
+          path: out/cash.csv
