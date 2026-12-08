@@ -272,7 +272,7 @@
   });
 
   // ---------------------------------------------------------------- router
-  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', dma: '200-DMA', results: 'Results calendar', concalls: 'Concalls', guidance: 'Guidance changes', deals: 'Bulk & block deals', fno: 'F&O positioning', skew: 'Volatility skew', mcx: 'MCX commodities', about: 'About' };
+  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', dma: '200-DMA', results: 'Results calendar', concalls: 'Concalls', guidance: 'Guidance changes', cash: 'Cash market volumes', deals: 'Bulk & block deals', fno: 'F&O positioning', skew: 'Volatility skew', mcx: 'MCX commodities', about: 'About' };
   let current = null;
   function route() {
     let p = location.hash.replace('#', '');
@@ -285,6 +285,7 @@
     if (p === 'concalls' && D.meta) renderConcalls();
     if (p === 'guidance' && D.meta) renderGuidance();
     if (p === 'skew' && D.meta) renderSkew();
+    if (p === 'cash' && D.meta) renderCash();
     const active = $('.nav a[aria-current="page"]'); if (active) active.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
   addEventListener('hashchange', route);
@@ -1093,6 +1094,85 @@
     $('#sk-foot').textContent = `How it’s calculated: from NSE’s end-of-day F&O bhavcopy, the closing price of every out-of-the-money Nifty option that traded that day is turned into an implied volatility (Black-76, using the futures price of the same expiry as the forward and a 6.5% rate). The 25-delta put, 25-delta call and at-the-money volatilities are read off each monthly expiry’s curve and interpolated to a constant 30 days. Mode is the middle of the most common band (the purple bar): bands are ${SK_M.rr25.bin} points for skew and ${SK_M.atm.bin} points for implied vol, doubled when there are more than 400 data points. Data from ${F.day(K.date[0])}; NSE’s archive does not serve files before 2016 to automated downloads. Weekly and monthly views are averages.`;
   }
 
+  // ---------------------------------------------------------------- Cash market volumes
+  const CV_M = {
+    turnover_cr: { name: 'Turnover', title: 'Turnover', unit: '₹ crore', fmt: (v) => '₹' + F.int(v) + ' cr', y: (v) => '₹' + F.int(v / 1000) + 'k cr', },
+    volume: { name: 'Shares traded', title: 'Shares traded', unit: 'crore shares', fmt: (v) => F.plain(v, 1) + ' cr shares', y: (v) => F.int(v) + ' cr' },
+    trades: { name: 'Trades', title: 'Number of trades', unit: 'lakh trades', fmt: (v) => F.plain(v, 1) + ' lakh', y: (v) => F.int(v) + ' L' },
+    deliv_pct: { name: 'Delivery %', title: 'Delivery share of equity turnover', unit: '%', fmt: (v) => F.plain(v, 1) + '%', y: (v) => v + '%' },
+  };
+  let cvDone = false;
+  async function renderCash() {
+    if (cvDone) return; cvDone = true;
+    let C;
+    try { C = await getJSON('cash', D.meta && D.meta.generated); } catch (e) { errMsg($('#cv-chart'), 'Cash market data could not be loaded.'); return; }
+    const X = C.date.map(parseDay), n = X.length, L = n - 1, XN = X.map(Number);
+    const avgN = (arr, i, k) => { const v = arr.slice(Math.max(0, i - k + 1), i + 1).filter(ok); return v.length ? d3.mean(v) : null; };
+    const T = C.turnover_cr, a20 = avgN(T, L - 1, 20);
+    const ym = (i) => C.date[i].slice(0, 7);
+    const thisM = ym(L), idxM = d3.range(n).filter((i) => ym(i) === thisM);
+    const lastM = C.date.filter((d) => d.slice(0, 7) < thisM).pop();
+    const idxP = lastM ? d3.range(n).filter((i) => ym(i) === lastM.slice(0, 7)) : [];
+    const mAvg = (idx) => (idx.length ? d3.mean(idx.map((i) => T[i]).filter(ok)) : null);
+    const i1y = d3.bisectLeft(XN, +d3.utcYear.offset(X[L], -1));
+    const dl1y = d3.mean(C.deliv_pct.slice(i1y).filter(ok));
+    const chg = (a, b) => (ok(a) && ok(b) && b ? (a / b - 1) * 100 : null);
+    const c1 = chg(T[L], a20), c2 = chg(mAvg(idxM), mAvg(idxP));
+    kpis($('#cv-kpis'), [
+      { k: `Turnover, ${F.dayShort(C.date[L])}`, v: '₹' + F.int(T[L]) + ' cr', cls: signCls(c1), s: ok(c1) ? `${F.pct(c1)} vs 20-session average` : '' },
+      { k: `Average a day, ${d3.utcFormat('%b %Y')(X[L])}`, v: '₹' + F.int(mAvg(idxM)) + ' cr', cls: signCls(c2), s: (ok(c2) ? `${F.pct(c2)} vs ${d3.utcFormat('%b')(parseDay(lastM))} · ` : '') + `${idxM.length} sessions` },
+      { k: 'Delivery share', v: ok(C.deliv_pct[L]) ? F.plain(C.deliv_pct[L], 1) + '%' : '—', s: ok(dl1y) ? `1-year average ${F.plain(dl1y, 1)}%` : '' },
+      { k: 'Trades', v: F.plain(C.trades[L], 1) + ' lakh', s: `${F.plain(C.volume[L], 0)} crore shares` },
+    ]);
+    const metric = seg('cv-metric', () => draw()), range = seg('cv-range', () => draw()), freq = seg('cv-freq', () => draw());
+    function draw() {
+      const mk = metric(), M = CV_M[mk], src = C[mk], fq = freq();
+      const i0 = +range() ? d3.bisectLeft(XN, +d3.utcMonth.offset(X[L], -range())) : 0;
+      let xs = X.slice(i0), ys = src.slice(i0), ma = null;
+      if (fq === 'd') ma = ys.map((v, i) => avgN(src, i0 + i, 50));
+      else {
+        const key = fq === 'w' ? d3.utcMonday.floor : d3.utcMonth.floor;
+        const g = d3.groups(d3.range(xs.length), (i) => +key(xs[i]));
+        const yy = g.map(([, idx]) => { const v = idx.map((i) => ys[i]).filter(ok); return v.length ? d3.mean(v) : null; });
+        xs = g.map(([k]) => new Date(k)); ys = yy;
+      }
+      const vals = ys.filter(ok), per = { d: 'sessions', w: 'weeks', m: 'months' }[fq];
+      const hiI = d3.maxIndex(ys), loI = d3.minIndex(ys);
+      const lab = fq === 'd' ? d3.utcFormat('%-d %b %Y') : fq === 'w' ? (d) => 'week of ' + d3.utcFormat('%-d %b %Y')(d) : d3.utcFormat('%b %Y');
+      $('#cv-title').textContent = M.title + (fq === 'd' ? ', daily' : fq === 'w' ? ', weekly average per session' : ', monthly average per session');
+      $('#cv-period').textContent = `${F.day(C.date[i0])} – ${F.day(C.date[L])} · ${M.unit}`;
+      $('#cv-legend').innerHTML = `<span><i style="background:var(--s1)"></i>${M.name}</span>` + (ma ? '<span><i class="dash" style="border-color:var(--s2)"></i>50-session average</span>' : '');
+      $('#cv-stats').textContent = vals.length ? `Average ${M.fmt(d3.mean(vals))} · highest ${M.fmt(ys[hiI])} (${lab(xs[hiI])}) · lowest ${M.fmt(ys[loI])} (${lab(xs[loI])}) · ${F.int(vals.length)} ${per}` : '';
+      const xf = (C.date[L].slice(0, 4) - C.date[i0].slice(0, 4)) < 2 ? d3.utcFormat('%-d %b %y') : d3.utcFormat('%b %Y');
+      const series = [{ name: M.name, v: ys, color: 'var(--s1)', width: fq === 'd' && xs.length > 300 ? 1 : 1.6 }];
+      if (ma) series.push({ name: '50-session average', v: ma, color: 'var(--s2)', width: 1.8 });
+      chart($('#cv-chart'), (node, w) => lineChart(node, w, { height: 300, label: `${M.title} on NSE's cash market`, x: xs, series, yFmt: M.y, tipFmt: M.fmt, xFmt: xf }));
+      redraw($('#cv-chart'));
+    }
+    draw();
+    // years
+    const yrs = d3.rollups(d3.range(n), (idx) => ({ avg: d3.mean(idx, (i) => T[i]), days: idx.length, dl: d3.mean(idx.map((i) => C.deliv_pct[i]).filter(ok)) }), (i) => C.date[i].slice(0, 4));
+    chart($('#cv-years'), (node, w) => groupBars(node, w, {
+      height: 240, label: 'Average daily NSE cash turnover by calendar year', cats: yrs.map(([y, v]) => ({ y, ...v })), catLabel: (d) => (d.y === C.date[L].slice(0, 4) ? d.y + '*' : d.y),
+      groups: [{ key: 'avg', label: '₹ cr a day', color: 'var(--s1)' }], value: (d) => d.avg, valFmt: (v) => F.int(v / 1000) + 'k', showValues: true,
+      tipTitle: (d) => `${d.y} · ${d.days} sessions · delivery ${ok(d.dl) ? F.plain(d.dl, 1) + '%' : '—'}`,
+    }));
+    // months
+    const months = d3.rollups(d3.range(n), (idx) => ({ days: idx.length, total: d3.sum(idx, (i) => T[i]), avg: d3.mean(idx, (i) => T[i]), dl: d3.mean(idx.map((i) => C.deliv_pct[i]).filter(ok)) }), ym)
+      .map(([m, v]) => ({ m, md: parseMonth(m), ...v }));
+    months.forEach((r, i) => { r.chg = i ? chg(r.avg, months[i - 1].avg) : null; });
+    $('#cv-mnote').textContent = `${months.length} months · click a heading to sort`;
+    makeTable($('#cv-months'), [
+      { key: 'm', label: 'Month', get: (r) => r.md, fmt: (v, r) => d3.utcFormat('%b %Y')(r.md) },
+      { key: 'days', label: 'Sessions', num: true, fmt: F.int },
+      { key: 'avg', label: 'Avg a day, ₹ cr', num: true, fmt: F.int },
+      { key: 'chg', label: 'vs prev month', num: true, fmt: (v) => (ok(v) ? F.pct(v) : '—'), cls: signCls },
+      { key: 'total', label: 'Month total, ₹ cr', num: true, fmt: F.int },
+      { key: 'dl', label: 'Delivery', num: true, fmt: (v) => (ok(v) ? F.plain(v, 1) + '%' : '—') },
+    ], { sort: { key: 'm', dir: -1 } }).set(months);
+    $('#cv-foot').textContent = `How it’s calculated: NSE publishes an end-of-day “bhavcopy” for the cash segment listing every security that traded. Turnover, shares traded and trades are summed across all of them (shares, ETFs, bonds, gold bonds and others; equity shares are about 99% of turnover), block and bulk deals included. Delivery share = value of shares delivered (NSE’s delivery-position file: delivered quantity × average price) ÷ turnover of EQ-series shares; the rest was squared off intraday. Weekly and monthly views are averages per session; * marks the year so far. Data from ${F.day(C.date[0])}; NSE’s archive does not serve files before 2016 to automated downloads. Updated every evening after NSE publishes the files.`;
+  }
+
   // ---------------------------------------------------------------- Deals
   function renderDeals() {
     const DL = D.deals;
@@ -1461,6 +1541,7 @@
     if (current === 'concalls') renderConcalls();
     if (current === 'guidance') renderGuidance();
     if (current === 'skew') renderSkew();
+    if (current === 'cash') renderCash();
     refreshLive();
   }
   boot();

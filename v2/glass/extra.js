@@ -11,13 +11,14 @@
     results: 'M4 6h16v14H4zM4 10h16M9 3v5M15 3v5',
     concalls: 'M5 4h4l2 5-3 2a11 11 0 0 0 5 5l2-3 5 2v4a2 2 0 0 1-2 2A17 17 0 0 1 3 6a2 2 0 0 1 2-2',
     guidance: 'M7 17V7M7 7l-3 3M7 7l3 3M17 7v10M17 17l-3-3M17 17l3-3',
+    cash: 'M4 20h16M6 16V9M10 16V5M14 16v-6M18 16V7',
     deals: 'M7 7h10l-3-3M17 17H7l3 3',
     fno: 'M12 3v18M5 8l7-5 7 5M5 16l7 5 7-5',
     skew: 'M3 20C8 20 9 4 12 4s4 16 9 16',
     mcx: 'M12 3l8 5v8l-8 5-8-5V8z',
     about: 'M12 8h.01M11 12h1v5h1M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18',
   };
-  const SHORT = { overview: 'Home', live: 'Live', markets: 'Indices', rotation: 'Rotation', highs: 'Highs', dma: '200-DMA', results: 'Results', concalls: 'Concalls', guidance: 'Guidance', deals: 'Deals', fno: 'F&O', skew: 'Skew', mcx: 'MCX', about: 'About' };
+  const SHORT = { overview: 'Home', live: 'Live', markets: 'Indices', rotation: 'Rotation', highs: 'Highs', dma: '200-DMA', results: 'Results', concalls: 'Concalls', guidance: 'Guidance', cash: 'Cash', deals: 'Deals', fno: 'F&O', skew: 'Skew', mcx: 'MCX', about: 'About' };
   const wide = matchMedia('(min-width: 721px)');
   document.querySelectorAll('.nav a').forEach((a) => {
     const k = a.getAttribute('href').slice(1), full = a.textContent;
