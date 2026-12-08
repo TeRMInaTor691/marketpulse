@@ -1349,12 +1349,12 @@
   function liveIdx(L, n) { return (L.indices || []).find((i) => i.name === n); }
   function renderLive() {
     const L = D.live; if (!L) { errMsg($('#lv-status'), 'Live prices are not available right now.'); return; }
-    const upd = istFmt(L.updated, { hour: 'numeric', minute: '2-digit' });
+    const upd = istFmt(L.tick || L.updated, { hour: 'numeric', minute: '2-digit' });
     if (L.market_open) $('#fresh-text').textContent = `Live · ${upd} IST`;
     const sess = L.session ? F.day(L.session) : '';
     const pill = (open) => { const p = el('span', 'live-pill' + (open ? '' : ' closed')); p.append(el('span', 'dot'), open ? 'Market open' : 'Market closed'); return p; };
     $('#lv-status').replaceChildren(pill(L.market_open),
-      el('span', '', L.market_open ? `Updated ${upd} IST · next update in about 15 minutes` : `Last session ${sess}${L.last_trade ? ', last trade ' + istFmt(L.last_trade, { hour: 'numeric', minute: '2-digit' }) + ' IST' : ''} · checked ${istFmt(L.updated, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST`));
+      el('span', '', L.market_open ? (L.tick ? `Prices as of ${istFmt(L.tick, { hour: 'numeric', minute: '2-digit', second: '2-digit' })} IST · refreshing every 30 seconds` : `Updated ${upd} IST · prices refresh every 30 seconds`) : `Last session ${sess}${L.last_trade ? ', last trade ' + istFmt(L.last_trade, { hour: 'numeric', minute: '2-digit' }) + ' IST' : ''} · checked ${istFmt(L.updated, { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST`));
 
     // overview strip
     const bar = $('#ov-live'); bar.hidden = false; bar.replaceChildren(pill(L.market_open));
@@ -1500,12 +1500,66 @@
       if (L.straddles_series) {   // straddle lines live in their own file: fetched only when live.json has changed
         try { const r = await fetch(LIVE_RAW + L.straddles_series + '?t=' + encodeURIComponent(L.updated), { cache: 'no-store' }); if (r.ok) D.liveSeries = await r.json(); } catch (e) { /* keep the last lines */ }
       }
-      D.live = L; try { renderLive(); } catch (e) { console.error('renderLive', e); }
+      D.live = L; if (lastTick && lastTick.updated > L.updated) applyTick(lastTick);
+      try { renderLive(); } catch (e) { console.error('renderLive', e); }
       document.dispatchEvent(new CustomEvent('mp:live', { detail: L }));   // for design add-ons (ticker etc.)
     }
     else if (!L && !D.live) { try { renderLive(); } catch (e) { /* nothing */ } }
   }
   setInterval(() => { if (!document.hidden) refreshLive(); }, 60 * 1000 * 2.5);
+
+  // ---- 30-second ticks (scripts/tick.py): indices + straddles. GitHub's raw server caches a file for 5 minutes, so each
+  // tick is published under its own time-slot name t/<epoch rounded to 30 s>.json; a new name is always fetched fresh.
+  let lastTick = null, tickSkew = 0;
+  async function fetchTick() {
+    const now = Date.now() / 1000 + tickSkew;
+    let s = Math.floor(now / 30) * 30; if (now - s < 15) s -= 30;   // the current slot is published ~10 s into it
+    for (let k = 0; k < 6; k++, s -= 30) {
+      if (lastTick && s <= lastTick.t - (lastTick.t % 30)) return null;   // nothing newer than what we have
+      try {
+        const r = await fetch(`${LIVE_RAW}t/${s}.json`, { cache: 'no-store' });
+        if (r.ok) { const T = await r.json(); if (k === 0) tickSkew = 0; return T; }
+      } catch (e) { return null; }
+    }
+    return null;
+  }
+  function applyTick(T) {
+    const L = D.live; if (!L || !T) return false;
+    const tail = T.tail || {};
+    Object.entries(T.idx || {}).forEach(([n, v]) => {
+      const q = (L.indices || []).find((i) => i.name === n); if (!q) return;
+      Object.assign(q, Object.fromEntries(Object.entries(v).filter(([, x]) => ok(x))));
+      const S = q.series || (q.series = []); const last = S.length ? S[S.length - 1][0] : 0;
+      (tail.idx && tail.idx[n] || []).forEach((p) => { if (p[0] > last) S.push(p); });
+    });
+    Object.entries(T.st || {}).forEach(([n, ex]) => {
+      const I = (L.straddles || {})[n]; if (!I) return;
+      Object.entries(ex).forEach(([e, v]) => {
+        const X = (I.expiries || []).find((x) => x.expiry === e); if (!X) return;
+        Object.assign(X, v);
+        const ser = X.series || (((D.liveSeries || (D.liveSeries = {}))[n] || (D.liveSeries[n] = {}))[e] || (D.liveSeries[n][e] = []));
+        const last = ser.length ? ser[ser.length - 1][0] : 0;
+        (tail.st && tail.st[n] && tail.st[n][e] || []).forEach((p) => { if (p[0] > last) ser.push(p); });
+      });
+      I.updated = T.updated;
+    });
+    if (Object.keys(T.idx || {}).length) { L.market_open = true; L.tick = T.updated; }
+    return true;
+  }
+  const marketHours = () => {   // NSE 09:15-15:30 or MCX 09:00-23:55, Monday to Friday (IST)
+    const t = new Date(Date.now() + IST_MS), d = t.getUTCDay(), m = t.getUTCHours() * 60 + t.getUTCMinutes();
+    return d >= 1 && d <= 5 && m >= 9 * 60 && m <= 23 * 60 + 57;
+  };
+  let tickMiss = 0;
+  async function refreshTick() {
+    if (document.hidden || !D.live || !marketHours()) return;
+    if (tickMiss >= 4 && tickMiss++ % 5) return;   // no ticks lately (holiday, ticker down): check every 2.5 minutes instead
+    const T0 = await fetchTick(); if (!T0) { tickMiss++; return; } tickMiss = 0;
+    const T = T0;
+    lastTick = T;
+    if (applyTick(T)) { try { renderLive(); } catch (e) { console.error('renderLive', e); } document.dispatchEvent(new CustomEvent('mp:live', { detail: D.live })); }
+  }
+  setInterval(refreshTick, 30 * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshLive(); });
 
   // ---------------------------------------------------------------- About / status
@@ -1542,7 +1596,7 @@
     if (current === 'guidance') renderGuidance();
     if (current === 'skew') renderSkew();
     if (current === 'cash') renderCash();
-    refreshLive();
+    refreshLive().then(refreshTick);
   }
   boot();
 })();

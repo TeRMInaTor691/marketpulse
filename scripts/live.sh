@@ -1,6 +1,7 @@
 #!/bin/bash
 # Publish data/live.json to the 'live' branch (a single commit, force-pushed, so it never triggers a Pages build).
-# LIVE_ONCE=1: one snapshot. Otherwise: loop every 15 minutes for ~5h45m, then start the next run (see below).
+# LIVE_ONCE=1: one snapshot. Otherwise: full snapshot every 15 minutes for ~5h45m plus 30-second ticks (scripts/tick.py),
+# then start the next run (see below).
 set -u
 export TZ=Asia/Kolkata
 cd "$(git rev-parse --show-toplevel)"
@@ -17,8 +18,12 @@ push_live() {
   { git fetch -q --depth 1 origin straddle-hist 2>/dev/null && git show origin/straddle-hist:hist.json; } > /tmp/hist.json 2>/dev/null || echo '{}' > /tmp/hist.json
   timeout 300 python3 -I scripts/straddle.py /tmp/live.json /tmp/prev_live.json /tmp/hist.json /tmp/prev_series.json /tmp/straddle_series.json
   local blob tree commit
-  blob=$(git hash-object -w /tmp/live.json)
   [[ -s /tmp/straddle_series.json ]] || cp /tmp/prev_series.json /tmp/straddle_series.json   # straddle step failed: keep last lines
+  # hand the snapshot to the 30-second ticker, which publishes it together with its ticks
+  mkdir -p /tmp/base && cp /tmp/live.json /tmp/base/live.json.tmp && cp /tmp/straddle_series.json /tmp/base/straddle_series.json.tmp \
+    && mv /tmp/base/straddle_series.json.tmp /tmp/base/straddle_series.json && mv /tmp/base/live.json.tmp /tmp/base/live.json
+  if [[ -n "${TICK:-}" ]] && kill -0 "$TICK" 2>/dev/null; then return 0; fi
+  blob=$(git hash-object -w /tmp/live.json)
   sblob=$(git hash-object -w /tmp/straddle_series.json)
   tree=$(printf '100644 blob %s\tlive.json\n100644 blob %s\tstraddle_series.json\n' "$blob" "$sblob" | git mktree)
   commit=$(git commit-tree "$tree" -m "live: $(date '+%Y-%m-%d %H:%M') IST")
@@ -30,6 +35,13 @@ active() { local d hm; d=$(date +%u); hm=$((10#$(date +%H%M))); { [[ $d -le 5 &&
 
 if [[ "${LIVE_ONCE:-}" == 1 ]]; then push_live; echo "done"; exit 0; fi
 
+# 30-second ticks (indices + straddles) for the whole run; it also publishes each 15-minute snapshot
+TICK=""
+if [[ -n "${ANGEL_API_KEY:-}" ]]; then
+  python3 -I scripts/tick.py /tmp/base $(( START + 345 * 60 )) &
+  TICK=$!
+fi
+
 # GitHub's cron does not fire reliably for this repo, so each run loops for ~5h45m (refreshing every 15 minutes while
 # active) and then dispatches its own successor (workflow_dispatch from GITHUB_TOKEN is allowed to start a new run).
 while (( $(date +%s) - START < 345 * 60 )); do
@@ -38,5 +50,6 @@ while (( $(date +%s) - START < 345 * 60 )); do
   (( nxt - START >= 345 * 60 )) && break
   sleep $(( nxt - now ))
 done
+[[ -n "$TICK" ]] && kill "$TICK" 2>/dev/null
 if [[ -n "${GH_TOKEN:-}" ]]; then gh workflow run live.yml --ref main && echo "chained next run"; fi
 echo "done"
