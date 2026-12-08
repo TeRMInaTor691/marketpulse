@@ -836,6 +836,15 @@
     try { C = await getJSON('cc_index', D.meta && D.meta.generated); } catch (e) { errMsg($('#cc-company'), 'Concall data could not be loaded.'); return; }
     const v = D.meta && D.meta.generated;
     const url = (t) => (!t ? null : /^https?:/.test(t) ? t : C.bse + t);
+    // management interviews (YouTube, refreshed every 15 minutes): symbol -> newest-first list
+    const ivP = getJSON('interviews', Math.floor(Date.now() / 9e5)).catch(() => null).then((J) => {
+      const by = new Map(); if (!J) return { by, J: { items: [], channels: {} } };
+      J.items.forEach(([s, t, vid, ch, title]) => { if (!by.has(s)) by.set(s, []); by.get(s).push({ s, t: new Date(t), vid, ch: J.channels[ch] || ch, title }); });
+      return { by, J };
+    });
+    const ytUrl = (vid) => 'https://www.youtube.com/watch?v=' + vid;
+    const ivDay = (d) => d3.timeFormat('%-d %b %Y')(d);
+    const ivLink = (r, short) => { const a = extLink(ytUrl(r.vid), short ? `${d3.timeFormat('%-d %b')(r.t)} · ${r.ch}` : r.title); a.title = r.title; return a; };
     const comps = C.companies.map(([s, n, sec, seg, refreshed, nt]) => ({ s, n, sec, seg, refreshed, nt }));
     const bySym = new Map(comps.map((c) => [c.s, c]));
     const parseM = (date) => (date ? d3.utcParse('%b %Y')(date) : null);
@@ -870,7 +879,19 @@
         { key: 'rec', label: 'Recording', fmt: (x) => (x ? 'Yes' : '—') },
         { key: 'ppt', label: 'Presentation', fmt: (x) => (x ? 'Yes' : '—') },
       ], { sort: { key: 'date', dir: -1 }, empty: 'No calls listed.' }).set(calls.map(([date, q2, t, rec, ppt]) => ({ date, q: q2, t: url(t), rec, ppt, m: parseM(date) })));
-      box.replaceChildren(head, wrap);
+      const ivs = (await ivP).by.get(c.s) || [];
+      const ivBox = el('div'); ivBox.append(el('h4', 'iv-h', ivs.length ? `Management interviews (${ivs.length})` : 'Management interviews'));
+      if (!ivs.length) ivBox.append(el('p', 'empty', 'No TV interview with this company’s management found in the last 12 months.'));
+      else {
+        const it = el('table'); const iw = el('div', 'tbl-wrap'); iw.append(it);
+        makeTable(it, [
+          { key: 't', label: 'Date', fmt: (x) => ivDay(x) },
+          { key: 'ch', label: 'Channel' },
+          { key: 'title', label: 'Interview', sort: false, wrap: true, fmt: (x, r) => ivLink(r) },
+        ], { sort: { key: 't', dir: -1 } }).set(ivs.slice(0, 5));
+        ivBox.append(iw);
+      }
+      wrap.before && box.replaceChildren(head, ivBox, el('h4', 'iv-h', 'Earnings calls'), wrap);
     };
     $('#cc-q').addEventListener('change', showCo); $('#cc-q').addEventListener('input', () => { if ($('#cc-q').value.includes(' — ')) showCo(); });
     showCo();
@@ -884,17 +905,40 @@
       { key: 'seg', label: 'Size', fmt: (x) => sizeBadge(x) },
       { key: 'sec', label: 'Sector', wrap: true },
       { key: 't', label: 'Transcript', sort: false, fmt: (x) => extLink(x, 'Transcript') },
+      { key: 'iv', label: 'Latest interview', get: (r) => (r.iv ? r.iv.t : null), fmt: (x, r) => (r.iv ? ivLink(r.iv, true) : el('span', 'note', '—')) },
     ], { sort: { key: 'date', dir: -1 }, empty: 'No transcripts for this quarter yet.' });
     const qfiles = new Map();
     const paintL = async () => {
       const q = qsel.value, z = $('#cc-size').value;
       if (!qfiles.has(q)) qfiles.set(q, getJSON('cc/q-' + q, v).then((rows) => rows.map(([s2, date, t]) => { const c = bySym.get(s2) || { n: s2 }; return { s: s2, n: c.n, seg: c.seg, sec: c.sec, date, t: url(t), m: parseM(date) }; })));
       let rows; try { rows = await qfiles.get(q); } catch (e) { rows = []; }
+      const { by } = await ivP;
       if (qsel.value !== q) return;
-      rows = rows.filter((r) => !z || r.seg === z);
+      const since = Date.now() - 30 * 864e5, only30 = $('#cc-iv30').checked;
+      rows = rows.map((r) => ({ ...r, iv: (by.get(r.s) || [])[0] || null }))
+        .filter((r) => (!z || r.seg === z) && (!only30 || (r.iv && +r.iv.t >= since)));
       $('#cc-count').textContent = `${F.int(rows.length)} transcripts`; lt.set(rows);
     };
-    qsel.addEventListener('change', paintL); $('#cc-size').addEventListener('change', paintL); paintL();
+    qsel.addEventListener('change', paintL); $('#cc-size').addEventListener('change', paintL); $('#cc-iv30').addEventListener('change', paintL); paintL();
+    // latest interviews across the universe
+    const ivt = makeTable($('#iv-list'), [
+      { key: 't', label: 'Date', fmt: (x) => ivDay(x) },
+      { key: 's', label: 'Symbol' },
+      { key: 'n', label: 'Company', wrap: true },
+      { key: 'seg', label: 'Size', fmt: (x) => sizeBadge(x) },
+      { key: 'ch', label: 'Channel' },
+      { key: 'title', label: 'Interview', sort: false, wrap: true, fmt: (x, r) => ivLink(r) },
+    ], { sort: { key: 't', dir: -1 }, empty: 'No interviews found for this period yet.' });
+    const paintI = async () => {
+      const { J } = await ivP;
+      const z = $('#iv-size').value, since = Date.now() - +$('#iv-days').value * 864e5;
+      const rows = J.items.map(([s, t, vid, ch, title]) => { const c = bySym.get(s) || { n: s }; return { s, n: c.n, seg: c.seg, t: new Date(t), vid, ch: J.channels[ch] || ch, title }; })
+        .filter((r) => +r.t >= since && (!z || r.seg === z));
+      ivt.set(rows.slice(0, 500));
+      $('#iv-count').textContent = `${F.int(rows.length)} interviews · ${F.int(new Set(rows.map((r) => r.s)).size)} companies`;
+      $('#iv-note').textContent = J.asof ? `checked ${istFmt(new Date(J.asof), { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })} IST${J.src === 'rss' ? ' · collecting from 8 Dec 2026' : ''}` : '';
+    };
+    $('#iv-size').addEventListener('change', paintI); $('#iv-days').addEventListener('change', paintI); paintI();
   }
 
 

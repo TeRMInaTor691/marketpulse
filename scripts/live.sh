@@ -30,6 +30,20 @@ push_live() {
   for i in 1 2 3; do git push -q -f origin "$commit:refs/heads/live" && return 0; sleep 5; done
   echo "WARN: push to live branch failed"; return 1
 }
+# Management interviews (scripts/interviews.py) -> data/interviews.json on main, committed only when something new is found.
+# Works on a separate worktree of main so it never touches the running checkout.
+interviews() {
+  local W=/tmp/iv-main
+  git fetch -q --depth 1 origin main || return 1
+  if [[ ! -d $W ]]; then git worktree add -q --detach "$W" origin/main || return 1; else git -C "$W" reset -q --hard origin/main; fi
+  [[ -s /tmp/iv-state.json ]] && cp /tmp/iv-state.json "$W/data/interviews_state.json"   # progress since the last commit
+  timeout 600 python3 -I scripts/interviews.py "$W" --budget 420 || return 1
+  cp "$W/data/interviews_state.json" /tmp/iv-state.json 2>/dev/null
+  ( cd "$W" && git add data/interviews.json data/interviews_state.json 2>/dev/null
+    git diff --cached --quiet -- data/interviews.json && exit 0          # state-only change: not worth a Pages build
+    git commit -qm "interviews: $(date '+%Y-%m-%d %H:%M') IST" && for i in 1 2 3; do
+      git push -q origin HEAD:main && exit 0; sleep 5; git fetch -q --depth 1 origin main && git rebase -q origin/main || exit 1; done )
+}
 # active window: Mon-Fri 08:55 IST to midnight (NSE 09:15-15:30, MCX 09:00-23:55), plus the first 20 minutes after midnight
 active() { local d hm; d=$(date +%u); hm=$((10#$(date +%H%M))); { [[ $d -le 5 && $hm -ge 855 ]] || [[ $d -ge 2 && $d -le 6 && $hm -le 20 ]]; }; }
 
@@ -45,7 +59,7 @@ fi
 # GitHub's cron does not fire reliably for this repo, so each run loops for ~5h45m (refreshing every 15 minutes while
 # active) and then dispatches its own successor (workflow_dispatch from GITHUB_TOKEN is allowed to start a new run).
 while (( $(date +%s) - START < 345 * 60 )); do
-  if active; then push_live || echo "WARN: refresh failed"; fi
+  if active; then push_live || echo "WARN: refresh failed"; interviews || echo "WARN: interviews failed"; fi
   now=$(date +%s); nxt=$(( now - now % 900 + 900 + 30 ))   # 30 s after the next quarter hour
   (( nxt - START >= 345 * 60 )) && break
   sleep $(( nxt - now ))

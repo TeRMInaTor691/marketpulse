@@ -12,7 +12,7 @@
 <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
 <link rel="icon" href="../../favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="../../assets/fonts.css?v=202612072000">
-<link rel="stylesheet" href="../../assets/style.css?v=202612072000">
+<link rel="stylesheet" href="../../assets/style.css?v=202612090000">
 <link rel="stylesheet" href="theme.css?v=1796651231">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
@@ -373,14 +373,25 @@
       <div class="controls">
         <select id="cc-size" aria-label="Size"><option value="">All listed companies</option><option value="Large">Large (Nifty 100)</option><option value="Mid">Midcap 150</option><option value="Small">Smallcap 250</option><option value="Other">Outside the Nifty 500</option></select>
         <select id="cc-qtr" aria-label="Quarter"></select>
+        <label class="chk"><input type="checkbox" id="cc-iv30"> Interviewed in the last 30 days</label>
         <span class="count" id="cc-count"></span>
       </div>
       <div class="tbl-wrap"><table id="cc-latest"></table></div>
     </div>
     <div class="card">
+      <div class="card-head"><h2>Latest management interviews</h2><span class="note" id="iv-note"></span></div>
+      <div class="controls">
+        <select id="iv-size" aria-label="Size"><option value="">All listed companies</option><option value="Large">Large (Nifty 100)</option><option value="Mid">Midcap 150</option><option value="Small">Smallcap 250</option><option value="Other">Outside the Nifty 500</option></select>
+        <select id="iv-days" aria-label="Period"><option value="7">Last 7 days</option><option value="30" selected>Last 30 days</option><option value="90">Last 90 days</option><option value="365">Last 12 months</option></select>
+        <span class="count" id="iv-count"></span>
+      </div>
+      <div class="tbl-wrap"><table id="iv-list"></table></div>
+    </div>
+    <div class="card">
       <div class="card-head"><h2>Coverage by year</h2><span class="note">Calls with a transcript link, by financial year</span></div>
       <div class="chart" id="cc-years" style="min-height:220px"></div>
     </div>
+    <p class="note">Management interviews are YouTube videos from CNBC-TV18, CNBC Awaaz, ET Now, NDTV Profit, Zee Business, Business Standard and Moneycontrol whose title names a listed company together with one of its executives (CEO, MD, CFO, chairman, founder…); matched automatically, checked every 15 minutes on weekdays, so the odd mismatch can slip through.</p>
     <p class="note">Transcripts open on BSE's website. Call lists come from Screener.in. Nifty 500 companies are refreshed about 40 a night, so each is at most two weeks old; the rest of the listed universe is refreshed after each results season.</p>
   </section>
 
@@ -630,7 +641,7 @@
 
 <script>window.MP_BASE = "../../";</script>
 <script src="../../assets/vendor/d3.min.js?v=7.8.5"></script>
-<script src="../../assets/app.js?v=202612081400"></script>
+<script src="../../assets/app.js?v=202612090000"></script>
 <script src="extra.js?v=1796651231"></script>
 <script src="../common.js?v=1796651231"></script>
 </body>

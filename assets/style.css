@@ -276,3 +276,6 @@ a.ext { white-space: nowrap; } a.ext::after { content: " \2197"; font-size: 0.9e
 .gd-quote summary { cursor: pointer; color: var(--muted); }
 .gd-quote blockquote { margin: 6px 0 4px; padding-left: 10px; border-left: 3px solid var(--line); }
 @media (max-width: 640px) { .gd-m { min-width: 0; flex-basis: 100%; color: var(--ink); } }
+/* concalls: management interviews */
+label.chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; }
+.iv-h { margin: 18px 0 6px; font-size: 14px; }
