@@ -31,9 +31,9 @@ KEEP_DAYS = 400
 UA = "Mozilla/5.0 (MarketPulse interviews collector)"
 
 CUE = re.compile(
-    r"\b(CEO|MD|CFO|COO|CTO|CMD|ED|MD\s*&\s*CEO|Chairman|Chairperson|Chairwoman|Vice[- ]Chairman|Founder|Co-?founder|Promoter|"
-    r"Managing Director|Executive Director|Whole[- ]?time Director|Joint MD|Group CEO|Group CFO|President|Management|Mgmt|"
-    r"Top Brass|Boss|in conversation with|exclusive interview|speaks to)\b|सीईओ|एमडी|चेयरमैन|फाउंडर|प्रमोटर|मैनेजमेंट|खास बातचीत",
+    r"\b(CEO|MD|CFO|COO|CTO|CMD|ED|MD\s*&\s*CEO|Chairman|Chairperson|Chairwoman|Vice[- ]Chairman|Founder|Co-?founder|"
+    r"Managing Director|Executive Director|Whole[- ]?time Director|Joint MD|Group CEO|Group CFO|Management|Mgmt|"
+    r"Top Brass|in conversation with|exclusive interview|speaks to|Says (?:Co|Company|Mgmt))\b|सीईओ|एमडी|चेयरमैन|फाउंडर|मैनेजमेंट|बातचीत|खास चर्चा",
     re.I)
 CAPS_CUE = re.compile(r"\b(CEO|MD|CFO|COO|CMD|ED)\b")   # these only count in capitals ("md" / "ed" in normal words don't)
 
@@ -57,8 +57,9 @@ CAPS_STOP = {"LIVE", "CEO", "CFO", "COO", "CMD", "IPO", "GDP", "RBI", "SEBI", "N
              "AI", "EV", "IT", "FMCG", "PSU", "NEWS", "TV", "MD", "ED", "Q1", "Q2", "Q3", "Q4", "FY", "GST", "UPI", "NBFC", "OMC", "PLI",
              "NEW", "BIG", "TOP", "BUY", "SELL", "HOLD", "WATCH", "OUT", "ALL", "ONE", "FIRST", "BEST", "GOLD", "POWER", "INDIA", "BANK",
              "MARKET", "STOCK", "STOCKS", "NIFTY", "SENSEX", "TRUMP", "IRAN", "CHINA", "WAR", "OIL"}
+NAME_STOP = {"take", "focus", "plan", "prime", "vision", "future", "trust", "value", "bliss", "india"}
 OK_NEXT = {"Founder", "Chairman", "Chairperson", "Management", "Mgmt", "Shares", "Share", "Stock", "Results", "On", "Says", "Group",
-           "Boss", "President", "Promoter", "Exclusive", "Earnings", "Order", "Orders", "Deal", "Plans", "Outlook", "Guidance", "Q", "Ltd",
+           "Boss", "President", "Promoter", "Exclusive", "Earnings", "Order", "Orders", "Deal", "Plans", "Outlook", "Guidance", "Q", "Ltd", "Q1", "Q2", "Q3", "Q4",
            "Limited", "Top", "Executive", "Managing", "Director", "Co", "Cofounder", "In", "To", "And", "Is", "Ka", "Ke", "Ki"}
 POSSESSIVE = re.compile(r"['’]s\s+(?:[A-Z][A-Za-z.]+\s+){1,3}(?:On|on|Says|says|Explains|Speaks|Shares|Decodes|Talks)\b|['’]s\s+(?:[A-Z][A-Za-z.]+\s+){0,2}[A-Z][A-Za-z.]+\s*:")
 SUFFIX = re.compile(r"[\s,]*(?:\b(?:Limited|Ltd\.?|Pvt|Private)|\(India\)|\(I\))\s*\.?$", re.I)
@@ -91,16 +92,19 @@ def build_matcher(companies):
     rx = re.compile(r"(?<![\w&])(" + "|".join(re.escape(k) for k in keys) + r")(?![\w&])", re.I)
     caps = {s for s in syms if re.fullmatch(r"[A-Z]{3,10}", s) and s not in CAPS_STOP}
 
-    def match(text, caps_ok=True):
-        found = []
+    def match(text, caps_ok=True, spans=False):
+        found, sp = [], []
         for m in rx.finditer(text):
             s = names[m.group(1).lower()]
+            if m.group(1).lower() in NAME_STOP or text[max(0, m.start() - 3):m.start()] in ("'s ", "’s "):
+                continue   # "Editor's Take", "Lawyer's Take"
             if " " not in m.group(1) and (not caps_ok or not m.group(1)[0].isupper()):
                 continue   # one-word names ("Take", "Trent") only in a title, and only capitalised
             if " " not in m.group(1):   # one-word name followed by another capitalised word is usually a person ("Atul Lall")
                 nxt = re.match(r"\s+([A-Z][a-z]+)\b", text[m.end():])
                 if nxt and nxt.group(1) not in OK_NEXT:
                     continue
+            sp.append((s, m.start(), m.end()))
             if s not in found:
                 found.append(s)
         words = re.findall(r"[A-Za-z]+", text)
@@ -109,21 +113,64 @@ def build_matcher(companies):
             for w in re.findall(r"\b[A-Z]{3,10}\b", text):
                 if w in caps and w not in found:
                     found.append(w)
-        return found
+            for m in re.finditer(r"\b[A-Z]{3,10}\b", text):
+                if m.group(0) in caps and not any(m.start() >= a and m.end() <= b for _, a, b in sp):
+                    sp.append((m.group(0), m.start(), m.end()))
+        return (found, sp) if spans else found
     return match
 
 
-def is_interview(title, desc=""):
-    t = title + " " + desc[:200]
-    if POSSESSIVE.search(title):     # "Bharat Forge's Baba Kalyani On ...", "Sun Pharma's Dilip Shanghvi: ..."
-        return True
-    m = CUE.search(t)
-    if not m:
-        return False
-    tok = m.group(1)
-    if tok and tok.upper() in ("MD", "ED", "CEO", "CFO", "COO", "CMD", "CTO"):
-        return bool(CAPS_CUE.search(t) or re.search(r"\b(CEO|CFO|CTO|CMD)\b", t, re.I))
-    return True
+ROLE = re.compile(r"\b(CEO|CFO|COO|CTO|CMD|MD|ED|Chairman|Chairperson|Chairwoman|Founder|Co-?founder|Managing Director|"
+                  r"Executive Director|President|Promoter)\b|सीईओ|एमडी|चेयरमैन|फाउंडर")
+NOT_MGMT = re.compile(r"\b(Jefferies|CLSA|Morgan Stanley|Goldman|Nomura|Macquarie|Bernstein|Citi|HSBC|UBS|Brokerage|Brokerages|Buy Call|"
+                      r"Sell Call|Target Price|Analysts?|Experts?|Expert Analysis|Spotlight|Stocks? To (?:Buy|Watch|Trade)|Shares to Trade|"
+                      r"Likely To|Birthday|Wedding|Celebrat\w*|Editor)\b", re.I)
+ANCHORS = {"Anuj Singhal", "Anil Singhvi", "Latha Venkatesh", "Shereen Bhan", "Nikunj Dalmia", "Ayesha Faridi", "Sonia Shenoy",
+           "Mangalam Maloo", "Prashant Nair", "Tanvir Gill", "Niraj Shah", "Swati Khandelwal", "Business News", "Breaking News",
+           "Market News", "Stock Market", "Share Market", "Market Today", "Business Standard", "Zee Business", "Moneycontrol"}
+BROKER = re.compile(r"Securities|Broking|Motilal Oswal|Nuvama|Emkay|Anand Rathi|Geojit|Angel One|IIFL|ICICI Securities|Prabhudas|"
+                    r"JM Financial|Equirus|Choice International|Kotak|SBI Funds", re.I)
+
+
+def classify(title, match, names_of):
+    """-> symbols this video is a management interview of ([] if none). Title only."""
+    found, sp = match(title, spans=True)
+    if not found:
+        return []
+    role = ROLE.search(title)
+    blank = title
+    for _, a, b in sp:   # a company name is not itself a cue ("SBI Funds Management")
+        blank = blank[:a] + " " * (b - a) + blank[b:]
+    hit = []
+    # "‘Margins To Remain Tight’: Blue Star MD ..." / "... Guidance Of ₹26,000/mt: Galaxy Surfactants | CNBC TV18"
+    seg = re.search(r":\s*([^:|]+?)\s*(?:\||$)", title)
+    if seg:
+        for s, a, b in sp:
+            if a >= seg.start(1) and b <= seg.end(1) and len(seg.group(1)) - (b - a) <= 3:
+                hit.append(s)
+    # "Bharat Forge's Baba Kalyani On ...", "Sun Pharma's Dilip Shanghvi: ..."
+    for s, a, b in sp:
+        if POSSESSIVE.match(title, b) and s not in hit:
+            hit.append(s)
+    # ET Now style: "Lodha Developers Confident Of ... | Q2 Earnings | Abhishek Lodha | Business News" (a person named after the story)
+    if not hit and not NOT_MGMT.search(title):
+        parts = [x.strip() for x in title.split("|")]
+        if len(parts) >= 2 and any(a < len(parts[0]) for _, a, b in sp) and any(
+                re.fullmatch(r"(?:[A-Z][a-z]+\.?\s?|[A-Z]\.\s?){2,3}", x) and x not in ANCHORS for x in parts[1:]):
+            hit = [s for s, a, b in sp if a < len(parts[0])][:1]
+    if not hit:
+        if NOT_MGMT.search(title) and not role:
+            return []
+        m = CUE.search(blank)
+        if not m:
+            return []
+        tok = m.group(1)
+        if tok and tok.upper() in ("MD", "ED", "CEO", "CFO", "COO", "CMD", "CTO") and not CAPS_CUE.search(blank) \
+                and not re.search(r"\b(CEO|CFO|CTO|CMD)\b", blank, re.I):
+            return []
+        hit = found[:2]
+    # brokerages are mostly quoted as analysts: keep them only with an explicit executive role
+    return [s for s in hit if role or not BROKER.search(names_of.get(s, ""))][:2]
 
 
 def get(url, tries=3):
@@ -162,6 +209,7 @@ def main():
     t0 = time.time()
     C = json.load(open(os.path.join(site, "data/cc_index.json")))
     match = build_matcher(C["companies"])
+    names_of = {c[0]: c[1] for c in C["companies"]}
     p_out, p_st = os.path.join(site, "data/interviews.json"), os.path.join(site, "data/interviews_state.json")
     old = json.load(open(p_out)) if os.path.exists(p_out) else {"items": []}
     st = json.load(open(p_st)) if os.path.exists(p_st) else {}
@@ -174,10 +222,7 @@ def main():
     def take(code, v):
         nonlocal seen, matched
         seen += 1
-        if not is_interview(v["title"], v["desc"]):
-            return
-        syms = match(v["title"]) or match(v["desc"][:200], caps_ok=False)   # description: full names only
-        for s in syms[:2]:
+        for s in classify(v["title"], match, names_of):
             k = v["vid"] + "|" + s
             if k not in items:
                 matched += 1
