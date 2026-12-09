@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/fonts.css?v=202612072000">
-<link rel="stylesheet" href="assets/style.css?v=202612091200">
+<link rel="stylesheet" href="assets/style.css?v=202612091500">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -587,19 +587,25 @@
     <div class="page-head">
       <span class="eyebrow">Strategy lab</span>
       <h1>Backtest a trading strategy</h1>
-      <p class="lede">Build entry and exit rules from common indicators and test them on daily or weekly bars of Indian indices and MCX commodity futures. Everything runs in your browser, so results update as you change a rule. Start from a preset or write your own.</p>
+      <p class="lede">Build entry and exit rules from common indicators and test them on daily or weekly bars of Indian indices and MCX commodity futures, or test Nifty and Bank Nifty option strategies on end-of-day option prices since 2016. Everything runs in your browser, so results update as you change a rule.</p>
+    </div>
+
+    <div class="controls">
+      <span class="note">Strategy type</span>
+      <div class="seg" id="bt-mode" role="group" aria-label="Strategy type"><button type="button" data-v="rules">Indicator rules</button><button type="button" data-v="opt">Options (Nifty, Bank Nifty)</button></div>
     </div>
 
     <div class="grid g2">
       <div class="card">
         <div class="card-head"><h2>Market and period</h2><span class="note" id="bt-range-note"></span></div>
         <div class="bt-form">
-          <label>Instrument <select id="bt-inst" aria-label="Instrument"></select></label>
-          <label>Start from a preset <select id="bt-preset" aria-label="Preset strategy"></select></label>
-          <div class="controls">
+          <label class="bt-rules-only">Instrument <select id="bt-inst" aria-label="Instrument"></select></label>
+          <label class="bt-rules-only">Start from a preset <select id="bt-preset" aria-label="Preset strategy"></select></label>
+          <div class="controls bt-rules-only">
             <div class="seg" id="bt-bar" role="group" aria-label="Bar size"><button type="button" data-v="d">Daily bars</button><button type="button" data-v="w">Weekly bars</button></div>
             <div class="seg" id="bt-dir" role="group" aria-label="Direction"><button type="button" data-v="long">Long</button><button type="button" data-v="short">Short</button></div>
           </div>
+          <p class="note bt-opt-only" id="bt-orange" hidden></p>
           <div class="controls">
             <label class="note">From <input type="date" id="bt-from" aria-label="Test from"></label>
             <label class="note">To <input type="date" id="bt-to" aria-label="Test to"></label>
@@ -614,6 +620,9 @@
         <div class="bt-form">
           <div class="controls">
             <label class="note">Starting capital ₹ <input type="number" class="bt-num wide" id="bt-capital" min="1000" step="10000"></label>
+          </div>
+          <div class="bt-form bt-rules-only">
+          <div class="controls">
             <div class="seg" id="bt-size" role="group" aria-label="Position size"><button type="button" data-v="pct">% of capital</button><button type="button" data-v="lots">Fixed lots (MCX)</button></div>
           </div>
           <div class="controls" id="bt-pct-wrap">
@@ -631,11 +640,47 @@
             <span class="note">Trade at</span>
             <div class="seg" id="bt-fill" role="group" aria-label="Fill price"><button type="button" data-v="open">Next bar's open</button><button type="button" data-v="close">Same bar's close</button></div>
           </div>
+          </div>
+          <div class="controls bt-opt-only" hidden>
+            <label class="note">Brokerage + charges ₹ <input type="number" class="bt-num" id="bt-ofee" min="0" step="5"> per order, per leg</label>
+            <label class="note">Slippage <input type="number" class="bt-num" id="bt-oslip" min="0" step="0.25"> points per option</label>
+          </div>
+          <p class="note bt-opt-only" hidden>Capital is only the base for returns and drawdown. Option selling needs margin that this test does not model, so keep capital realistic for the lots you trade.</p>
         </div>
       </div>
     </div>
 
-    <div class="grid g2">
+    <div class="grid g2 bt-opt-only" hidden>
+      <div class="card">
+        <div class="card-head"><h2>Option strategy</h2><select id="bt-opreset" aria-label="Preset option strategy"></select></div>
+        <div class="controls">
+          <div class="seg" id="bt-ou" role="group" aria-label="Underlying"><button type="button" data-v="NIFTY">Nifty</button><button type="button" data-v="BANKNIFTY">Bank Nifty</button></div>
+          <div class="seg" id="bt-oexp" role="group" aria-label="Expiry"><button type="button" data-v="w">Weekly expiries</button><button type="button" data-v="m">Monthly expiries</button></div>
+        </div>
+        <div id="bt-legs" class="bt-rules"></div>
+        <div><button type="button" class="chip" id="bt-leg-add">+ Add leg</button> <span class="note">Up to 4 legs, all on the same expiry.</span></div>
+        <h3 class="sub">Timing and exits</h3>
+        <div class="controls">
+          <label class="note">Enter <input type="number" class="bt-num" id="bt-oentry" min="1" step="1"> trading days before expiry</label>
+          <label class="note">Exit <input type="number" class="bt-num" id="bt-oexitDays" min="0" step="1"> days before expiry (0 = hold to expiry)</label>
+        </div>
+        <div class="controls">
+          <label class="note">Target <input type="number" class="bt-num" id="bt-otp" min="0" step="5">% of premium</label>
+          <label class="note">Stop loss <input type="number" class="bt-num" id="bt-osl" min="0" step="5">% of premium</label>
+          <label class="note">Multiply all lots by <input type="number" class="bt-num" id="bt-olots" min="1" step="1"></label>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Only enter when (optional)</h2>
+          <select id="bt-ofilter-mode" aria-label="Combine filter conditions"><option value="all">all conditions are true</option><option value="any">any condition is true</option></select>
+        </div>
+        <p class="note">Conditions on the index itself, checked at the close of the entry day. Leave empty to trade every expiry cycle.</p>
+        <div id="bt-ofilter" class="bt-rules"></div>
+        <div><button type="button" class="chip" id="bt-ofilter-add">+ Add condition</button></div>
+      </div>
+    </div>
+
+    <div class="grid g2 bt-rules-only">
       <div class="card">
         <div class="card-head"><h2>Enter when</h2>
           <select id="bt-entry-mode" aria-label="Combine entry conditions"><option value="all">all conditions are true</option><option value="any">any condition is true</option></select>
@@ -670,7 +715,7 @@
       <div class="kpis" id="bt-kpis"></div>
       <div class="card">
         <div class="card-head"><h2 id="bt-eq-title">Equity curve</h2><label class="check"><input type="checkbox" id="bt-log"> Log scale</label></div>
-        <div class="legend"><span><i style="background:var(--s1)"></i>Strategy</span><span><i style="background:var(--faint)"></i>Buy &amp; hold</span></div>
+        <div class="legend"><span><i style="background:var(--s1)"></i>Strategy</span><span><i style="background:var(--faint)"></i><span id="bt-bh-legend">Buy &amp; hold</span></span></div>
         <div class="chart" id="bt-eq" style="min-height:320px"></div>
         <h3 class="sub">Drawdown from the previous peak</h3>
         <div class="chart" id="bt-dd" style="min-height:170px"></div>
@@ -698,6 +743,8 @@
         <li><strong>Costs</strong> are charged on every buy and sell, and slippage always moves the fill price against you. Indices cannot be traded directly, so treat index results as an index fund or futures with no roll cost.</li>
         <li><strong>MCX</strong> prices are the front-month future. Each contract trades at a different level, so the price jumps when one expires and the next takes over. With the roll option on, older prices are scaled so the jump disappears. Your P&amp;L is right, but old prices on the chart will not match what traded at the time.</li>
         <li><strong>Sharpe</strong> uses a zero risk-free rate. <strong>Highest high / lowest low</strong> look at the previous N bars, not today's, so "close above highest high (20)" is a true 20-bar breakout.</li>
+        <li><strong>Options</strong> use NSE's end-of-day settlement prices from the F&amp;O bhavcopy, from 2016 (NSE's archive refuses older files). Trades open and close at those prices plus slippage, so intraday stops and entries cannot be tested. On expiry day each option is worth its intrinsic value against the index close. Strike rules choose from the strikes listed that day: "strikes OTM" counts listed strikes away from the one nearest spot, and delta is worked out with Black-Scholes (6.5% rate) from the option's price. Prices for strikes that did not trade are NSE's theoretical values. Lot sizes change over time as NSE revised them. Margin is not modelled.</li>
+        <li>Bank Nifty has had only monthly expiries since November 2024, and Nifty's weekly expiry moved from Thursday to Tuesday in 2025; the test follows the real expiry calendar.</li>
         <li>Past results do not predict future returns. This is an educational tool, not investment advice.</li>
       </ul>
     </div>
@@ -762,6 +809,6 @@
 
 <script src="assets/vendor/d3.min.js?v=7.8.5"></script>
 <script src="assets/app.js?v=202612091200"></script>
-<script src="assets/backtest.js?v=202612091300"></script>
+<script src="assets/backtest.js?v=202612091500"></script>
 </body>
 </html>
