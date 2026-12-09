@@ -332,6 +332,7 @@
     const st = stats(R, S, weekly);
     last = { R, st, B, it, weekly, S: clone(S) };
     status.textContent = `${F.int(R.dates.length)} ${weekly ? 'weekly' : 'daily'} bars · ${F.day(R.dates[0])} – ${F.day(R.dates[R.dates.length - 1])} · computed in ${Math.max(1, Math.round(performance.now() - t0))} ms`;
+    if (!R.trades.length) status.textContent += ' · No trades: the entry rule never triggered in this period. Try other settings, daily bars or a longer range.';
     q('bt-results').hidden = false;
     paintResults();
   }
