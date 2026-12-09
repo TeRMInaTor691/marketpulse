@@ -1,0 +1,31 @@
+# One-off / catch-up backfill of Nifty + Bank Nifty option chains (scripts/opt_data.py -> data/opt/). Resumable: re-run until it says "done".
+name: Options data backfill
+on:
+  workflow_dispatch:
+    inputs:
+      start:
+        description: 'First day (YYYY-MM-DD)'
+        default: '2016-01-01'
+permissions:
+  contents: write
+concurrency:
+  group: opt-data
+  cancel-in-progress: false
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Backfill and commit
+        env:
+          BUDGET_MIN: '300'
+        run: |
+          git config user.name "marketpulse options data"; git config user.email "routine@users.noreply.github.com"
+          python3 -I scripts/opt_data.py "${{ inputs.start }}"
+          git add data/opt
+          git diff --cached --quiet && exit 0
+          git commit -qm "options data backfill: $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M') IST"
+          for i in 1 2 3; do git push -q origin HEAD:main && exit 0; sleep 5; git pull -q --rebase origin main || { git rebase --abort; exit 1; }; done

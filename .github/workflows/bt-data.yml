@@ -1,4 +1,5 @@
 # Daily bars for the Backtest page (scripts/bt_data.py -> data/bt/*.json): indices from Yahoo, MCX front-month futures from Angel One.
+# Plus the last 10 days of Nifty / Bank Nifty option chains (scripts/opt_data.py -> data/opt/).
 name: Backtest data
 on:
   schedule:
@@ -8,7 +9,7 @@ on:
 permissions:
   contents: write
 concurrency:
-  group: bt-data
+  group: opt-data
   cancel-in-progress: false
 jobs:
   update:
@@ -28,7 +29,8 @@ jobs:
         run: |
           git config user.name "marketpulse backtest data"; git config user.email "routine@users.noreply.github.com"
           python3 -I scripts/bt_data.py
-          git add data/bt
+          BUDGET_MIN=15 python3 -I scripts/opt_data.py || echo "WARN options data failed"
+          git add data/bt data/opt
           git diff --cached --quiet && exit 0
           git commit -qm "backtest data: $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M') IST"
           for i in 1 2 3; do git push -q origin HEAD:main && exit 0; sleep 5; git pull -q --rebase origin main || { git rebase --abort; exit 1; }; done
