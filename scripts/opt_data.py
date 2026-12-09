@@ -60,7 +60,8 @@ def parse(d, data):
             if r["INSTRUMENT"] == "FUTIDX":
                 # lot size is not in the old file: turnover / (contracts x price)
                 val = fnum(r.get("VAL_INLAKH")) * 1e5
-                lot = round(val / (con * px) / 5) * 5 if con and px else 0
+                step = 25 if u == "NIFTY" else 5   # every Nifty lot size has been a multiple of 25; volatile days skew this estimate
+                lot = round(val / (con * px) / step) * step if con and px else 0
                 out[u]["fut"].append((exp, px, lot))
             else:
                 out[u]["opt"].append((exp, fnum(r["STRIKE_PR"]), r["OPTION_TYP"], px, con, fnum(r.get("OPEN_INT")), 0.0))
