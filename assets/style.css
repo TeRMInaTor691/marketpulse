@@ -279,3 +279,23 @@ a.ext { white-space: nowrap; } a.ext::after { content: " \2197"; font-size: 0.9e
 /* concalls: management interviews */
 label.chk { display: inline-flex; gap: 6px; align-items: center; font-size: 13px; color: var(--muted); cursor: pointer; }
 .iv-h { margin: 18px 0 6px; font-size: 14px; }
+
+/* backtest */
+.bt-form { display: grid; gap: 12px; }
+.bt-form > label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.bt-num, input[type="date"] { font: inherit; font-size: 13px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background-color: var(--surface); color: var(--ink); width: 5.2em; font-family: var(--f-mono); }
+.bt-num.wide { width: 8.5em; }
+input[type="date"] { width: auto; font-family: var(--f-body); }
+.bt-rules { display: grid; gap: 8px; }
+.bt-cond { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface-2); }
+.bt-opnd { display: inline-flex; flex-wrap: wrap; gap: 4px; align-items: center; }
+.bt-lab { font-size: 11px; color: var(--muted); }
+.bt-join { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: var(--accent); font-weight: 600; width: 100%; }
+.bt-x { margin-left: auto; border: 0; background: none; font-size: 18px; line-height: 1; color: var(--muted); cursor: pointer; padding: 2px 6px; border-radius: 6px; }
+.bt-x:hover { color: var(--down); background: var(--surface); }
+.bt-actions { margin: 2px 0; }
+#bt-results { display: grid; gap: 18px; }
+td.hm-up { background: color-mix(in srgb, var(--up) 14%, transparent); }
+td.hm-dn { background: color-mix(in srgb, var(--down) 14%, transparent); }
+td.hm-up-s { background: color-mix(in srgb, var(--up) 30%, transparent); }
+td.hm-dn-s { background: color-mix(in srgb, var(--down) 30%, transparent); }

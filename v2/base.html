@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/fonts.css?v=202612072000">
-<link rel="stylesheet" href="assets/style.css?v=202612090000">
+<link rel="stylesheet" href="assets/style.css?v=202612091200">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
 </script>
@@ -44,6 +44,7 @@
       <a href="#fno">F&amp;O positioning</a>
       <a href="#skew">Volatility skew</a>
       <a href="#mcx">MCX commodities</a>
+      <a href="#backtest">Backtest</a>
       <a href="#about">About</a>
     </nav>
   </div>
@@ -581,6 +582,127 @@
     </div>
   </section>
 
+  <!-- ================= BACKTEST ================= -->
+  <section class="page" data-page="backtest" hidden>
+    <div class="page-head">
+      <span class="eyebrow">Strategy lab</span>
+      <h1>Backtest a trading strategy</h1>
+      <p class="lede">Build entry and exit rules from common indicators and test them on daily or weekly bars of Indian indices and MCX commodity futures. Everything runs in your browser, so results update as you change a rule. Start from a preset or write your own.</p>
+    </div>
+
+    <div class="grid g2">
+      <div class="card">
+        <div class="card-head"><h2>Market and period</h2><span class="note" id="bt-range-note"></span></div>
+        <div class="bt-form">
+          <label>Instrument <select id="bt-inst" aria-label="Instrument"></select></label>
+          <label>Start from a preset <select id="bt-preset" aria-label="Preset strategy"></select></label>
+          <div class="controls">
+            <div class="seg" id="bt-bar" role="group" aria-label="Bar size"><button type="button" data-v="d">Daily bars</button><button type="button" data-v="w">Weekly bars</button></div>
+            <div class="seg" id="bt-dir" role="group" aria-label="Direction"><button type="button" data-v="long">Long</button><button type="button" data-v="short">Short</button></div>
+          </div>
+          <div class="controls">
+            <label class="note">From <input type="date" id="bt-from" aria-label="Test from"></label>
+            <label class="note">To <input type="date" id="bt-to" aria-label="Test to"></label>
+          </div>
+          <div id="bt-mcx-opts" hidden>
+            <label class="check"><input type="checkbox" id="bt-adjust"> Remove the price jump when the futures contract rolls over (recommended)</label>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Money and costs</h2></div>
+        <div class="bt-form">
+          <div class="controls">
+            <label class="note">Starting capital ₹ <input type="number" class="bt-num wide" id="bt-capital" min="1000" step="10000"></label>
+            <div class="seg" id="bt-size" role="group" aria-label="Position size"><button type="button" data-v="pct">% of capital</button><button type="button" data-v="lots">Fixed lots (MCX)</button></div>
+          </div>
+          <div class="controls" id="bt-pct-wrap">
+            <label class="note">Invest <input type="number" class="bt-num" id="bt-alloc" min="1" max="100" step="5">% of capital</label>
+            <label class="note">Leverage <input type="number" class="bt-num" id="bt-lev" min="0.1" step="0.5">×</label>
+          </div>
+          <div class="controls" id="bt-lots-wrap" hidden>
+            <label class="note">Lots <input type="number" class="bt-num" id="bt-lots" min="1" step="1"></label>
+          </div>
+          <div class="controls">
+            <label class="note">Cost per side <input type="number" class="bt-num" id="bt-cost" min="0" step="0.01">%</label>
+            <label class="note">Slippage <input type="number" class="bt-num" id="bt-slip" min="0" step="0.01">%</label>
+          </div>
+          <div class="controls">
+            <span class="note">Trade at</span>
+            <div class="seg" id="bt-fill" role="group" aria-label="Fill price"><button type="button" data-v="open">Next bar's open</button><button type="button" data-v="close">Same bar's close</button></div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="grid g2">
+      <div class="card">
+        <div class="card-head"><h2>Enter when</h2>
+          <select id="bt-entry-mode" aria-label="Combine entry conditions"><option value="all">all conditions are true</option><option value="any">any condition is true</option></select>
+        </div>
+        <div id="bt-entry" class="bt-rules"></div>
+        <div><button type="button" class="chip" id="bt-entry-add">+ Add condition</button></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Exit when</h2>
+          <select id="bt-exit-mode" aria-label="Combine exit conditions"><option value="any">any condition is true</option><option value="all">all conditions are true</option></select>
+        </div>
+        <div id="bt-exit" class="bt-rules"></div>
+        <div><button type="button" class="chip" id="bt-exit-add">+ Add condition</button></div>
+        <h3 class="sub">Or when a stop is hit (0 = off)</h3>
+        <div class="controls">
+          <label class="note">Stop loss <input type="number" class="bt-num" id="bt-sl" min="0" step="0.5">%</label>
+          <label class="note">Target <input type="number" class="bt-num" id="bt-tp" min="0" step="0.5">%</label>
+          <label class="note">Trailing stop <input type="number" class="bt-num" id="bt-trail" min="0" step="0.5">%</label>
+          <label class="note">ATR stop <input type="number" class="bt-num" id="bt-atrStop" min="0" step="0.5">× ATR(14)</label>
+          <label class="note">Exit after <input type="number" class="bt-num" id="bt-maxBars" min="0" step="1"> bars</label>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls bt-actions">
+      <button type="button" class="chip" id="bt-share">Copy link to this test</button>
+      <button type="button" class="chip" id="bt-reset">Reset</button>
+      <span class="note" id="bt-status" role="status">Loading…</span>
+    </div>
+
+    <div id="bt-results" hidden>
+      <div class="kpis" id="bt-kpis"></div>
+      <div class="card">
+        <div class="card-head"><h2 id="bt-eq-title">Equity curve</h2><label class="check"><input type="checkbox" id="bt-log"> Log scale</label></div>
+        <div class="legend"><span><i style="background:var(--s1)"></i>Strategy</span><span><i style="background:var(--faint)"></i>Buy &amp; hold</span></div>
+        <div class="chart" id="bt-eq" style="min-height:320px"></div>
+        <h3 class="sub">Drawdown from the previous peak</h3>
+        <div class="chart" id="bt-dd" style="min-height:170px"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Price, indicators and trades</h2><span class="note">Shaded = in a position</span></div>
+        <div class="legend" id="bt-price-legend"></div>
+        <div class="chart" id="bt-price" style="min-height:340px"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Returns by year and month</h2><span class="note">Strategy returns; months in %</span></div>
+        <div class="tbl-wrap"><table id="bt-years"></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Trades</h2><span class="note" id="bt-trades-note"></span><button type="button" class="chip" id="bt-csv">Download CSV</button></div>
+        <div class="tbl-wrap"><table id="bt-trades"></table></div>
+      </div>
+    </div>
+
+    <div class="card prose">
+      <h2>How the test works</h2>
+      <ul>
+        <li><strong>Signals</strong> are checked on each bar's close. With "next bar's open", the trade fills at the following open, so the test never uses a price it could not have known.</li>
+        <li><strong>Stops and targets</strong> are checked inside each bar using its high and low. If the bar opens beyond the stop, the fill is at the open. If a stop and the target are both touched in one bar, the stop is assumed to fill first.</li>
+        <li><strong>Costs</strong> are charged on every buy and sell, and slippage always moves the fill price against you. Indices cannot be traded directly, so treat index results as an index fund or futures with no roll cost.</li>
+        <li><strong>MCX</strong> prices are the front-month future. Each contract trades at a different level, so the price jumps when one expires and the next takes over. With the roll option on, older prices are scaled so the jump disappears. Your P&amp;L is right, but old prices on the chart will not match what traded at the time.</li>
+        <li><strong>Sharpe</strong> uses a zero risk-free rate. <strong>Highest high / lowest low</strong> look at the previous N bars, not today's, so "close above highest high (20)" is a true 20-bar breakout.</li>
+        <li>Past results do not predict future returns. This is an educational tool, not investment advice.</li>
+      </ul>
+    </div>
+  </section>
+
   <!-- ================= ABOUT ================= -->
   <section class="page" data-page="about" hidden>
     <div class="page-head">
@@ -601,6 +723,7 @@
           <li><strong>Bulk &amp; block deals</strong>: weekdays around 8:30 pm IST.</li>
           <li><strong>Indices, breadth, sectors, rotation, F&amp;O</strong>: weekdays around 9:00 pm IST, week to date.</li>
           <li><strong>MCX volumes</strong>: each morning for the previous trading day.</li>
+          <li><strong>Backtest prices</strong>: weekdays around 10 pm IST (indices from Yahoo Finance, MCX futures from Angel One).</li>
         </ul>
         <div class="tbl-wrap short"><table id="ab-status"></table></div>
       </div>
@@ -638,6 +761,7 @@
 <div id="tip" hidden></div>
 
 <script src="assets/vendor/d3.min.js?v=7.8.5"></script>
-<script src="assets/app.js?v=202612090000"></script>
+<script src="assets/app.js?v=202612091200"></script>
+<script src="assets/backtest.js?v=202612091200"></script>
 </body>
 </html>

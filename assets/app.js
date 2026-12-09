@@ -272,10 +272,10 @@
   });
 
   // ---------------------------------------------------------------- router
-  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', dma: '200-DMA', results: 'Results calendar', concalls: 'Concalls', guidance: 'Guidance changes', cash: 'Cash market volumes', deals: 'Bulk & block deals', fno: 'F&O positioning', skew: 'Volatility skew', mcx: 'MCX commodities', about: 'About' };
+  const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', dma: '200-DMA', results: 'Results calendar', concalls: 'Concalls', guidance: 'Guidance changes', cash: 'Cash market volumes', deals: 'Bulk & block deals', fno: 'F&O positioning', skew: 'Volatility skew', mcx: 'MCX commodities', backtest: 'Backtest', about: 'About' };
   let current = null;
   function route() {
-    let p = location.hash.replace('#', '');
+    let p = location.hash.replace('#', '').split('/')[0];   // #backtest/<state> carries a shared strategy
     if (!PAGES[p]) p = 'overview';
     $$('.page').forEach((s) => { s.hidden = s.dataset.page !== p; });
     $$('.nav a').forEach((a) => { if (a.getAttribute('href') === '#' + p) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -1664,5 +1664,7 @@
     if (current === 'cash') renderCash();
     refreshLive().then(refreshTick);
   }
+  // shared with assets/backtest.js
+  window.MP = { $, $$, el, ok, F, signCls, chart, redraw, svgFor, measure, yAxisLeft, lineChart, makeTable, seg, kpis, tipShow, tipHide, BASE, parseDay };
   boot();
 })();

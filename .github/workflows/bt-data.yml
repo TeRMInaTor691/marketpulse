@@ -1,0 +1,34 @@
+# Daily bars for the Backtest page (scripts/bt_data.py -> data/bt/*.json): indices from Yahoo, MCX front-month futures from Angel One.
+name: Backtest data
+on:
+  schedule:
+    - cron: '45 16 * * 1-5'   # 22:15 IST, after MCX's evening session has most of the day in
+    - cron: '30 2 * * 2-6'    # 08:00 IST next morning, to pick up the full MCX day
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: bt-data
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Update and commit
+        env:
+          ANGEL_API_KEY: ${{ secrets.ANGEL_API_KEY }}
+          ANGEL_CLIENT_ID: ${{ secrets.ANGEL_CLIENT_ID }}
+          ANGEL_PIN: ${{ secrets.ANGEL_PIN }}
+          ANGEL_TOTP_SECRET: ${{ secrets.ANGEL_TOTP_SECRET }}
+          ANGEL_HIST_API_KEY: ${{ secrets.ANGEL_HIST_API_KEY }}
+        run: |
+          git config user.name "marketpulse backtest data"; git config user.email "routine@users.noreply.github.com"
+          python3 -I scripts/bt_data.py
+          git add data/bt
+          git diff --cached --quiet && exit 0
+          git commit -qm "backtest data: $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M') IST"
+          for i in 1 2 3; do git push -q origin HEAD:main && exit 0; sleep 5; git pull -q --rebase origin main || { git rebase --abort; exit 1; }; done
