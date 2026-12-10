@@ -1370,7 +1370,7 @@
 
   // ---------------------------------------------------------------- LIVE (intraday snapshot, refreshed every 5 minutes)
   const LIVE_URLS = [
-    ['https://raw.githubusercontent.com/TeRMInaTor691/marketpulse/live/live.json', {}],
+    ['https://raw.githubusercontent.com/marketpulse-in/marketpulse-in.github.io/live/live.json', {}],
     [(window.MP_BASE || '') + 'data/live.json', {}],
   ];
   const IST_MS = 5.5 * 36e5;
@@ -1559,7 +1559,7 @@
       heat.append(t);
     });
   }
-  const LIVE_RAW = 'https://raw.githubusercontent.com/TeRMInaTor691/marketpulse/live/';
+  const LIVE_RAW = 'https://raw.githubusercontent.com/marketpulse-in/marketpulse-in.github.io/live/';
   async function refreshLive() {
     const L = await fetchLive();
     if (L && (!D.live || L.updated !== D.live.updated)) {

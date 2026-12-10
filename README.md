@@ -2,7 +2,7 @@
 
 MarketPulse is an integrated financial market-tracking and analytical dashboard designed to provide a comprehensive, 360-degree view of financial markets through a single interface.
 
-**Live site:** https://terminator691.github.io/marketpulse/
+**Live site:** https://marketpulse-in.github.io/
 
 Pages: Overview · Indices · Sector rotation · Highs · Bulk & block deals · F&O positioning · MCX commodities · About.
 

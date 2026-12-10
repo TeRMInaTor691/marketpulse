@@ -3,7 +3,7 @@
 (() => {
   'use strict';
   const { $, el, ok, F, signCls, makeTable, seg, kpis } = window.MP;
-  const RAW = window.MP_IPO_RAW || 'https://raw.githubusercontent.com/TeRMInaTor691/marketpulse/ipo/';
+  const RAW = window.MP_IPO_RAW || 'https://raw.githubusercontent.com/marketpulse-in/marketpulse-in.github.io/ipo/';
   let P = null, H = {}, started = false, kind = '';
   const tables = {};
 
