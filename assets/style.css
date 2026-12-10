@@ -299,3 +299,15 @@ td.hm-up { background: color-mix(in srgb, var(--up) 14%, transparent); }
 td.hm-dn { background: color-mix(in srgb, var(--down) 14%, transparent); }
 td.hm-up-s { background: color-mix(in srgb, var(--up) 30%, transparent); }
 td.hm-dn-s { background: color-mix(in srgb, var(--down) 30%, transparent); }
+
+/* IPO page */
+.ipo-name { font-weight: 600; color: var(--ink); text-decoration: none; }
+.ipo-name:hover { text-decoration: underline; }
+.badge.ipo-main { color: var(--s1); } .badge.ipo-sme { color: var(--s4); }
+.badge.ipo-today { color: var(--down); }
+.ipo-pct { font-size: 12px; }
+.ipo-spark { display: block; overflow: visible; }
+.ipo-spark path { fill: none; stroke-width: 1.5; stroke: var(--muted); }
+.ipo-spark path.up { stroke: var(--up); } .ipo-spark path.down { stroke: var(--down); }
+.ipo-spark circle { fill: var(--ink); }
+[id^="ipo-t-"] td:first-child { min-width: 200px; }

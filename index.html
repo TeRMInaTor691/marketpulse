@@ -11,7 +11,7 @@
 <meta name="theme-color" content="#f4f6f9" media="(prefers-color-scheme: light)">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="assets/fonts.css?v=202612072000">
-<link rel="stylesheet" href="assets/style.css?v=202612091500">
+<link rel="stylesheet" href="assets/style.css?v=202612101900">
 <link rel="stylesheet" href="v2/editorial/theme.css?v=1796795487">
 <script>
   try { const t = localStorage.getItem('mp-theme'); if (t === 'dark' || t === 'light') document.documentElement.dataset.theme = t; } catch (e) {}
@@ -45,6 +45,7 @@
       <a href="#fno">F&amp;O positioning</a>
       <a href="#skew">Volatility skew</a>
       <a href="#mcx">MCX commodities</a>
+      <a href="#ipo">IPOs &amp; GMP</a>
       <a href="#backtest">Backtest</a>
       <a href="#about">About</a>
     </nav>
@@ -584,6 +585,40 @@
   </section>
 
   <!-- ================= BACKTEST ================= -->
+  <section class="page" data-page="ipo" hidden>
+    <div class="page-head">
+      <span class="eyebrow">IPOs &amp; GMP</span>
+      <h1>IPOs open now and coming up</h1>
+      <p class="lede">Mainboard and SME IPOs that are open for bidding, about to open, or closed and waiting to list, with the grey market premium (GMP): the unofficial premium the shares trade at before listing.</p>
+      <p class="note" id="ipo-updated">Loading…</p>
+    </div>
+    <div class="kpis" id="ipo-kpis"></div>
+    <div class="controls">
+      <div class="seg" id="ipo-kind" role="group" aria-label="Board"><button type="button" data-v="" aria-pressed="true">All</button><button type="button" data-v="Mainboard">Mainboard</button><button type="button" data-v="SME">SME</button></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Open now</h2><span class="note" id="ipo-n-open"></span></div>
+      <div class="tbl-wrap short"><table id="ipo-t-open"></table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Upcoming</h2><span class="note" id="ipo-n-up"></span></div>
+      <div class="tbl-wrap short"><table id="ipo-t-upcoming"></table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Closed, listing soon</h2><span class="note" id="ipo-n-closed"></span></div>
+      <div class="tbl-wrap short"><table id="ipo-t-closed"></table></div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h2>Reading the table</h2></div>
+      <ul class="notes">
+        <li><strong>GMP</strong> (grey market premium) is how much above the IPO price shares are being traded informally before listing. It is not exchange data and not regulated by SEBI. It can change sharply, is thin for SME IPOs, and often misses the actual listing price.</li>
+        <li><strong>Est. listing</strong> = IPO price + GMP. <strong>GMP low–high</strong> is the range the GMP has moved in since it was first quoted. <strong>GMP trend</strong> shows the changes this site has recorded (hover for the values).</li>
+        <li><strong>Price</strong> is the upper end of the price band. <strong>Lot · min ₹</strong> is the shares in one lot and its cost at that price. <strong>Subscribed</strong> is the overall subscription so far, in times the shares on offer.</li>
+        <li>GMP, subscription and dates come from <a href="https://www.investorgain.com/report/live-ipo-gmp/331/" target="_blank" rel="noopener">Investorgain</a>; click an IPO's name for its full details there. Refreshed every hour from 8 am to 11 pm IST. For information only, not a recommendation to apply.</li>
+      </ul>
+    </div>
+  </section>
+
   <section class="page" data-page="backtest" hidden>
     <div class="page-head">
       <span class="eyebrow">Strategy lab</span>
@@ -771,6 +806,7 @@
           <li><strong>Bulk &amp; block deals</strong>: weekdays around 8:30 pm IST.</li>
           <li><strong>Indices, breadth, sectors, rotation, F&amp;O</strong>: weekdays around 9:00 pm IST, week to date.</li>
           <li><strong>MCX volumes</strong>: each morning for the previous trading day.</li>
+          <li><strong>IPOs &amp; GMP</strong>: every hour, 8 am to 11 pm IST, every day (from Investorgain).</li>
           <li><strong>Backtest prices</strong>: weekdays around 10 pm IST (indices from Yahoo Finance, MCX futures from Angel One).</li>
         </ul>
         <div class="tbl-wrap short"><table id="ab-status"></table></div>
@@ -809,8 +845,9 @@
 <div id="tip" hidden></div>
 
 <script src="assets/vendor/d3.min.js?v=7.8.5"></script>
-<script src="assets/app.js?v=202612091200"></script>
+<script src="assets/app.js?v=202612101900"></script>
 <script src="assets/backtest.js?v=202612091500"></script>
+<script src="assets/ipo.js?v=202612101900"></script>
 <script src="v2/editorial/extra.js?v=1796795487"></script>
 </body>
 </html>
