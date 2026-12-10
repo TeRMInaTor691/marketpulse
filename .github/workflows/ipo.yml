@@ -1,0 +1,21 @@
+# IPO list + grey market premium (scripts/ipo.sh -> 'ipo' branch). The Live refresh loop (scripts/live.sh) runs this hourly;
+# this workflow is for manual runs and a backup schedule (GitHub's cron is not reliable for this repo).
+name: IPO GMP
+on:
+  schedule:
+    - cron: '35 3,7,11,15 * * *'   # 09:05, 13:05, 17:05, 21:05 IST
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: ipo
+  cancel-in-progress: false
+jobs:
+  ipo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - run: bash scripts/ipo.sh

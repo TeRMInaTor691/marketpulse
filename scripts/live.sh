@@ -44,6 +44,9 @@ interviews() {
     git commit -qm "interviews: $(date '+%Y-%m-%d %H:%M') IST" && for i in 1 2 3; do
       git push -q origin HEAD:main && exit 0; sleep 5; git fetch -q --depth 1 origin main && git rebase -q origin/main || exit 1; done )
 }
+# IPO list + GMP (scripts/ipo.sh -> 'ipo' branch): hourly, every day 08:00-23:00 IST
+LAST_IPO=""
+ipo_hourly() { local h; h=$(date +%Y%m%d%H); (( 10#$(date +%H) >= 8 && 10#$(date +%H) <= 23 )) || return 0; [[ "$h" == "$LAST_IPO" ]] && return 0; LAST_IPO=$h; bash scripts/ipo.sh || true; }
 # active window: Mon-Fri 08:55 IST to midnight (NSE 09:15-15:30, MCX 09:00-23:55), plus the first 20 minutes after midnight
 active() { local d hm; d=$(date +%u); hm=$((10#$(date +%H%M))); { [[ $d -le 5 && $hm -ge 855 ]] || [[ $d -ge 2 && $d -le 6 && $hm -le 20 ]]; }; }
 
@@ -60,6 +63,7 @@ fi
 # active) and then dispatches its own successor (workflow_dispatch from GITHUB_TOKEN is allowed to start a new run).
 while (( $(date +%s) - START < 345 * 60 )); do
   if active; then push_live || echo "WARN: refresh failed"; interviews || echo "WARN: interviews failed"; fi
+  ipo_hourly
   now=$(date +%s); nxt=$(( now - now % 900 + 900 + 30 ))   # 30 s after the next quarter hour
   (( nxt - START >= 345 * 60 )) && break
   sleep $(( nxt - now ))
