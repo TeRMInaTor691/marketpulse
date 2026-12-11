@@ -445,8 +445,8 @@ class Paper:
 
 
 def opx(q):
-    """Option price for fills and marks: mid of the best bid and ask when both sides are quoted (thin MCX options often
-    show a stale last trade), else the last traded price."""
+    """Option price for fills and marks: the bid/ask mid when the spread is within 5% (thin MCX options often show a stale
+    last trade); with a wider spread the last trade clamped into [bid, ask]; with one side empty the last trade."""
     if not q:
         return 0.0
     d = q.get("depth") or {}
@@ -454,9 +454,13 @@ def opx(q):
         b, a = float(d["buy"][0]["price"] or 0), float(d["sell"][0]["price"] or 0)
     except (KeyError, IndexError, TypeError, ValueError):
         b = a = 0.0
+    ltp = float(q.get("ltp") or 0)
     if b > 0 and a >= b:
-        return round((a + b) / 2, 2)
-    return float(q.get("ltp") or 0)
+        mid = (a + b) / 2
+        if a - b <= 0.05 * mid or ltp <= 0:   # tight market: the mid
+            return round(mid, 2)
+        return round(min(max(ltp, b), a), 2)  # wide market (far-month MCX): last trade, kept inside bid-ask
+    return ltp
 
 
 def quotes(key, jwt, toks):
