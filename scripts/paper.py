@@ -10,12 +10,17 @@ Strategies
   ema        positional: 21 / 50 EMA on 15-minute closes of the index (MCX: the future under the traded options).
              21 crosses above 50 -> sell an ATM put; crosses below -> sell an ATM call. Held until the opposite cross;
              rolled to the next expiry at the exit time on its expiry day. No stop-loss.
+Straddle and strangle are adjusted delta-neutral: every 30 s the net delta (Black-Scholes from each leg's live premium;
+Black-76 for MCX options on futures, r 6.5%) is checked; beyond +/-0.10 per lot (at least 2 minutes after the last change)
+the untested (cheaper) leg is rolled to the strike, no further than ATM, that brings delta closest to zero; if even ATM is
+not enough the whole position is re-centred (straddle: new ATM; strangle: new +/-1%). Rolled legs' P&L is booked inside
+the same trade, so the 30% stop-loss applies to the day's total.
 Intraday trades enter at NSE 09:20 / MCX 09:15 IST and exit at NSE 15:15 / MCX 23:15, or earlier at a stop-loss of 30%
 of the premium collected (calendar: 30% of the net debit). Expiry: NSE nearest (incl. expiry day); MCX nearest with at
 least 1 day left (expiry-day MCX options are thin). The EMA trade always uses an expiry with at least 1 day left.
 Fills at the last traded price; no brokerage, taxes or slippage. State lives in paper.json on the `paper` branch.
 """
-import datetime as dt, json, os, threading, time
+import datetime as dt, json, math, os, threading, time
 
 import straddle as S
 
@@ -28,6 +33,42 @@ EMA_FAST, EMA_SLOW, BAR = 21, 50, 900
 MIN_BARS = 60
 TIMES = {"NSE": ("09:20", "15:15"), "MCX": ("09:15", "23:15")}
 MAX_TRADES = 20000
+DELTA_BAND, ADJ_GAP, RATE, MIN_GAIN = 0.10, 120, 0.065, 0.05   # roll only if |delta| falls by >= MIN_GAIN
+CLOSE_T = {"NSE": "15:30", "MCX": "23:30"}
+
+
+# ------------------------------------------------------------------ greeks
+def ncdf(x):
+    return 0.5 * (1 + math.erf(x / math.sqrt(2)))
+
+
+def bs(F, K, T, vol, typ):
+    """Black-76 on the forward F (undiscounted), and its delta w.r.t. F."""
+    v = vol * math.sqrt(T)
+    d1 = (math.log(F / K) + v * v / 2) / v
+    d2 = d1 - v
+    if typ == "CE":
+        return F * ncdf(d1) - K * ncdf(d2), ncdf(d1)
+    return K * ncdf(-d2) - F * ncdf(-d1), ncdf(d1) - 1
+
+
+def delta(spot, K, T, price, typ, fut):
+    """Option delta from its premium: implied vol by bisection, then Black-76 (index: forward = spot * e^rT)."""
+    df = math.exp(-RATE * T)
+    F = spot if fut else spot / df
+    target = price / df
+    intr = max(0.0, (F - K) if typ == "CE" else (K - F))
+    if target <= intr + 1e-6:      # at or below intrinsic (stale print): treat as all-or-nothing
+        return (1.0 if typ == "CE" else -1.0) if intr > 0 else 0.0
+    lo, hi = 0.005, 4.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if bs(F, K, T, mid, typ)[0] > target:
+            hi = mid
+        else:
+            lo = mid
+    d = bs(F, K, T, (lo + hi) / 2, typ)[1]
+    return d * df if fut else d * (F / spot) * df   # sensitivity to the quoted underlying
 
 
 def hm(s):
@@ -104,8 +145,85 @@ class Paper:
                 "qty": P["mult"]}
 
     @staticmethod
-    def pnl(p):
-        return sum(l["side"] * (l["mark"] - l["entry"]) * l["qty"] for l in p["legs"])
+    def pnl(p):   # open legs marked to market + legs already rolled away
+        return sum(l["side"] * (l["mark"] - l["entry"]) * l["qty"] for l in p["legs"]) + p.get("booked", 0.0)
+
+    @staticmethod
+    def years(e, mkt, now):
+        x = dt.datetime.combine(dt.date.fromisoformat(e), hm(CLOSE_T[mkt]), IST)
+        return max((x - now).total_seconds(), 900) / (365 * 86400)
+
+    def net_delta(self, p, legs, spot, now, mkt):
+        return sum(l["side"] * delta(spot, l["strike"], self.years(l["expiry"], mkt, now), l["mark"], l["type"], mkt == "MCX") for l in legs)
+
+    def adjust(self, key, jwt, p, P, spot, now):
+        """Delta-neutral roll of a short straddle / strangle (see module docstring). Returns True when it changed legs."""
+        mkt, fut = P["mkt"], P["mkt"] == "MCX"
+        nd = self.net_delta(p, p["legs"], spot, now, mkt)
+        p["delta"] = round(nd, 3)
+        last = p["adjust"][-1]["t"] if p.get("adjust") else p["opened"]
+        if abs(nd) <= DELTA_BAND or (now - dt.datetime.fromisoformat(last)).total_seconds() < ADJ_GAP:
+            return False
+        e = dt.date.fromisoformat(p["legs"][0]["expiry"])
+        ks = sorted(P["legs"].get(e, {}))
+        if not ks:
+            return False
+        atm = min(ks, key=lambda k: abs(k - spot))
+        # nd < 0: price rose, the call is tested -> move the put up (toward ATM); nd > 0: move the call down
+        typ = "PE" if nd < 0 else "CE"
+        old = next(l for l in p["legs"] if l["type"] == typ)
+        other = [l for l in p["legs"] if l is not old]
+        cands = [k for k in ks if (old["strike"] < k <= atm if typ == "PE" else atm <= k < old["strike"])]
+        cands = sorted(cands, key=lambda k: abs(k - atm))[:40]
+        T = self.years(e.isoformat(), mkt, now)
+        best = None
+        if cands:
+            qs = quotes(key, jwt, {P["exch"]: {P["legs"][e][k][typ][0] for k in cands}})
+            rest = sum(l["side"] * delta(spot, l["strike"], T, l["mark"], l["type"], fut) for l in other)
+            for k in cands:
+                v = float((qs.get(P["legs"][e][k][typ][0]) or {}).get("ltp") or 0)
+                if v > 0:
+                    nd2 = rest - delta(spot, k, T, v, typ, fut)
+                    if best is None or abs(nd2) < abs(best[2]):
+                        best = (k, v, nd2)
+        if best and abs(best[2]) <= DELTA_BAND:
+            moves, after = [(old, best[0], best[1])], best[2]
+        else:   # even ATM is not enough: re-centre both legs
+            if p["strategy"] == "straddle":
+                tgt = {"CE": atm, "PE": atm}
+            else:
+                tgt = {"CE": min(ks, key=lambda k: abs(k - spot * (1 + STRANGLE_OTM))), "PE": min(ks, key=lambda k: abs(k - spot * (1 - STRANGLE_OTM)))}
+            if all(l["strike"] == tgt[l["type"]] for l in p["legs"]):
+                return False
+            qs = quotes(key, jwt, {P["exch"]: {P["legs"][e][tgt[t]][t][0] for t in tgt}})
+            moves = []
+            for l in p["legs"]:
+                v = float((qs.get(P["legs"][e][tgt[l["type"]]][l["type"]][0]) or {}).get("ltp") or 0)
+                if v <= 0:
+                    return False
+                if l["strike"] != tgt[l["type"]]:
+                    moves.append((l, tgt[l["type"]], v))
+            new = {l["type"]: dict(l, strike=k, mark=v) for l, k, v in moves}
+            after = sum(x["side"] * delta(spot, x["strike"], T, x["mark"], x["type"], fut) for x in [new.get(l["type"], l) for l in p["legs"]])
+            if best and abs(best[2]) < abs(after):   # partial roll of the cheap leg beats re-centring
+                moves, after = [(old, best[0], best[1])], best[2]
+        if abs(after) > abs(nd) - MIN_GAIN:   # strikes too coarse to help (e.g. crude's 50-rupee steps): leave it
+            return False
+        done = []
+        for l, k, v in moves:
+            booked = l["side"] * (l["mark"] - l["entry"]) * l["qty"]
+            p["booked"] = round(p.get("booked", 0.0) + booked, 2)
+            n = self.leg(P, e, k, l["type"], l["side"])
+            n["entry"] = n["mark"] = v
+            p["legs"][p["legs"].index(l)] = n
+            done.append([l["type"], l["strike"], l["entry"], l["mark"], k, v])   # type, old strike, in, out, new strike, in
+        after = self.net_delta(p, p["legs"], spot, now, mkt)
+        p.setdefault("adjust", []).append({"t": now.isoformat(timespec="seconds"), "spot": round(spot, 2), "before": round(nd, 3),
+                                           "after": round(after, 3), "moves": done})
+        p["delta"] = round(after, 3)
+        self.dirty = self.event = True
+        print(f"PAPER adjust {p['u']} {p['strategy']} delta {nd:+.2f}->{after:+.2f} " + ", ".join(f"{d[0]} {d[1]:g}->{d[4]:g}" for d in done), flush=True)
+        return True
 
     def close(self, p, now, reason):
         p["closed"], p["reason"] = now.isoformat(timespec="seconds"), reason
@@ -280,6 +398,14 @@ class Paper:
                 self.close(p, now, "stop-loss")
             elif now >= x_t:
                 self.close(p, now, "exit time")
+            elif p["strategy"] in ("straddle", "strangle") and now < x_t - dt.timedelta(minutes=5):
+                e = p["legs"][0]["expiry"]
+                spot = ready[n].get(dt.date.fromisoformat(e))
+                if spot:
+                    try:
+                        self.adjust(key, jwt, p, live[n], spot, now)
+                    except Exception as err:
+                        print(f"WARN paper adjust {n} {p['strategy']}: {type(err).__name__}: {err}", flush=True)
         # entries
         for n, strat, legs, spot in wants:
             if strat == "ema" and any(p["u"] == n and p["strategy"] == "ema" for p in self.st["open"]):
@@ -305,7 +431,7 @@ class Paper:
         self.st["updated"] = now.isoformat(timespec="seconds")
 
     def dump(self):
-        self.st["rules"] = {"sl_pct": SL_PCT, "strangle_otm": STRANGLE_OTM, "ema": [EMA_FAST, EMA_SLOW], "bar_minutes": BAR // 60,
+        self.st["rules"] = {"sl_pct": SL_PCT, "delta_band": DELTA_BAND, "adjust_gap_s": ADJ_GAP, "strangle_otm": STRANGLE_OTM, "ema": [EMA_FAST, EMA_SLOW], "bar_minutes": BAR // 60,
                             "times": TIMES, "lots": {n: P["mult"] for n, P in self.plans.items()}}
         return json.dumps(self.st, separators=(",", ":"), default=str)
 

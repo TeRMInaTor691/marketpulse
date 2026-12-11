@@ -17,6 +17,14 @@
   const net = (p, k) => p.legs.reduce((s, l) => s - l.side * l[k], 0);   // per unit: + credit received / − debit paid
   const legsTxt = (p) => p.legs.map((l) => `${l.side < 0 ? 'Sell' : 'Buy'} ${Number(l.strike).toLocaleString('en-IN')} ${l.type === 'CE' ? 'call' : 'put'} ${F.dayShort(l.expiry)}`).join(' · ');
   const inPick = (r) => !pick || r.u === pick;
+  const nAdj = (p) => (p.adjust || []).length;
+  const adjEl = (v, p) => {   // count, with every roll listed on hover
+    if (!v) return '—';
+    const sp = el('span', 'linkish', String(v));
+    sp.title = p.adjust.map((a) => `${when(a.t)} · delta ${a.before > 0 ? '+' : ''}${a.before} → ${a.after > 0 ? '+' : ''}${a.after} · `
+      + a.moves.map((m) => `${m[0] === 'CE' ? 'call' : 'put'} ${Number(m[1]).toLocaleString('en-IN')} → ${Number(m[4]).toLocaleString('en-IN')}`).join(', ')).join('\n');
+    return sp;
+  };
 
   function paint() {
     const trades = (P.trades || []).filter(inPick), open = (P.open || []).filter(inPick), d0 = today();
@@ -40,7 +48,8 @@
       else if (td.length) status = td[td.length - 1].reason === 'stop-loss' ? 'Stop-loss hit' : td[td.length - 1].reason === 'exit time' ? 'Closed at exit time' : td[td.length - 1].reason;
       else if (s === 'ema') status = ((P.ema || {})[u] || {}).status === 'ok' ? 'Waiting for a cross' : (((P.ema || {})[u] || {}).status || 'Starting');
       else if (!((P.markets || {})[u] || {}).open) status = 'Market closed';
-      rows.push({ u, s, status, today: d3.sum(td, (t) => t.pnl) + (op && (s !== 'ema' || istDay(op.opened) === d0) ? op.mark_pnl : 0), open: op ? op.mark_pnl : null,
+      const adjToday = d3.sum(td, nAdj) + (op ? nAdj(op) : 0);
+      rows.push({ u, s, status, adj: s === 'straddle' || s === 'strangle' ? adjToday : null, today: d3.sum(td, (t) => t.pnl) + (op && (s !== 'ema' || istDay(op.opened) === d0) ? op.mark_pnl : 0), open: op ? op.mark_pnl : null,
         total: d3.sum(tr, (t) => t.pnl) + (op ? op.mark_pnl : 0), n: tr.length, win: tr.length ? (tr.filter((t) => t.pnl > 0).length / tr.length) * 100 : null,
         best: tr.length ? d3.max(tr, (t) => t.pnl) : null, worst: tr.length ? d3.min(tr, (t) => t.pnl) : null });
     }));
@@ -79,6 +88,7 @@
       { key: 'u', label: 'Underlying', fmt: (v) => U[v] || v },
       { key: 's', label: 'Strategy', fmt: (v) => ST[v] },
       { key: 'status', label: 'Today', wrap: true },
+      { key: 'adj', label: 'Adj. today', num: true, fmt: (v) => (ok(v) ? F.int(v) : '—') },
       { key: 'today', label: 'Today ₹', num: true, fmt: pnlEl },
       { key: 'total', label: 'Total ₹', num: true, fmt: pnlEl },
       { key: 'n', label: 'Trades', num: true, fmt: (v) => F.int(v) },
@@ -91,8 +101,10 @@
       { key: 'strategy', label: 'Strategy', fmt: (v) => ST[v] },
       { key: 'opened', label: 'Opened', fmt: when },
       { key: 'legs', label: 'Legs', sort: false, wrap: true, fmt: (v, p) => legsTxt(p) },
-      { key: 'in', label: 'Entry', num: true, get: (p) => net(p, 'entry'), fmt: (v) => (v < 0 ? 'Paid ' : 'Got ') + F.inr(Math.abs(v)) },
+      { key: 'in', label: 'Entry (current legs)', num: true, get: (p) => net(p, 'entry'), fmt: (v) => (v < 0 ? 'Paid ' : 'Got ') + F.inr(Math.abs(v)) },
       { key: 'now', label: 'Now', num: true, get: (p) => net(p, 'mark'), fmt: (v) => F.inr(Math.abs(v)) },
+      { key: 'delta', label: 'Net delta', num: true, fmt: (v) => (ok(v) ? (v > 0 ? '+' : '') + v.toFixed(2) : '—') },
+      { key: 'adjn', label: 'Adj.', num: true, get: nAdj, fmt: (v, p) => adjEl(v, p) },
       { key: 'mark_pnl', label: 'P&L ₹', num: true, fmt: pnlEl },
       { key: 'sl', label: 'Stop-loss at', num: true, fmt: (v) => (ok(v) ? '−' + rs(v) : 'opposite cross') },
     ], { sort: { key: 'u', dir: 1 }, empty: 'No open paper positions.' });
@@ -114,6 +126,7 @@
       { key: 'opened', label: 'Opened', fmt: when },
       { key: 'in', label: 'Entry', num: true, get: (p) => net(p, 'entry'), fmt: (v) => (v < 0 ? 'Paid ' : 'Got ') + F.inr(Math.abs(v)) },
       { key: 'out', label: 'Exit', num: true, get: (p) => net(p, 'exit'), fmt: (v) => F.inr(Math.abs(v)) },
+      { key: 'adjn', label: 'Adj.', num: true, get: nAdj, fmt: (v, p) => adjEl(v, p) },
       { key: 'pnl', label: 'P&L ₹', num: true, fmt: pnlEl },
       { key: 'reason', label: 'Why closed', wrap: true, fmt: (v) => ({ 'exit time': 'Exit time', 'stop-loss': 'Stop-loss (30%)' })[v] || (v ? v[0].toUpperCase() + v.slice(1) : '—') },
     ], { sort: { key: 'closed', dir: -1 }, limit: () => 200, empty: 'No closed paper trades yet.' });
