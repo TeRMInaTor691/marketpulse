@@ -418,6 +418,7 @@
 
     // block deals teaser
     makeTable($('#ov-blocks'), [
+      { key: 'dates', label: 'Date', get: (r) => (r.dates || []).slice().sort().pop() || '', fmt: (v, r) => (r && r.dates && r.dates.length ? r.dates.slice().sort().map((d) => F.dayShort(d)).join(', ') : (v ? F.dayShort(v) : '—')) },
       { key: 'name', label: 'Company', get: (r) => r.name || r.symbol },
       { key: 'client', label: 'Client', wrap: true },
       { key: 'side', label: 'Side', fmt: (v) => { const s = String(v || '').toLowerCase(); return el('span', s === 'buy' ? 'up' : 'down', s === 'buy' ? 'Buy' : 'Sell'); } },
@@ -1221,7 +1222,7 @@
   function renderDeals() {
     const DL = D.deals;
     if (!DL || !DL.rows) { errMsg($('#dl-table'), 'Deals data is not available right now.'); return; }
-    const rows = DL.rows.map((r, i) => ({ ...r, id: i }));
+    const rows = DL.rows.map((r, i) => ({ date: DL.date, ...r, id: i }));
     const total = d3.sum(rows, (r) => r.value_cr); const big = d3.greatest(rows, (r) => r.value_cr);
     kpis($('#dl-kpis'), [
       { k: `Total value, ${F.dayShort(DL.date)}`, v: '₹' + F.int(total) + ' cr', s: `${rows.length} trades` },
@@ -1242,6 +1243,7 @@
       onClick: (d) => { q.value = q.value.trim().toUpperCase() === d.symbol ? '' : d.symbol; paint(); },
     }));
     const t = makeTable($('#dl-table'), [
+      { key: 'date', label: 'Date', fmt: (v) => (v ? F.dayShort(v) : '—') },
       { key: 'kind', label: 'Type', fmt: (v) => (v === 'block' ? 'Block' : 'Bulk') },
       { key: 'symbol', label: 'Symbol', fmt: (v) => { const b = el('button', 'linkish', v); b.type = 'button'; b.addEventListener('click', () => { q.value = q.value.trim().toUpperCase() === v ? '' : v; paint(); }); return b; } },
       { key: 'name', label: 'Company', wrap: true },
@@ -1260,6 +1262,7 @@
     q.addEventListener('input', paint); paint();
     const wk = DL.week || {};
     const wcols = () => [
+      { key: 'dates', label: 'Date', get: (r) => (r.dates || []).slice().sort().pop() || '', fmt: (v, r) => (r && r.dates && r.dates.length ? r.dates.slice().sort().map((d) => F.dayShort(d)).join(', ') : (v ? F.dayShort(v) : '—')) },
       { key: 'name', label: 'Company', get: (r) => r.name || r.symbol, wrap: true },
       { key: 'client', label: 'Client', wrap: true },
       { key: 'side', label: 'Side', fmt: (v) => { const s = String(v || '').toLowerCase(); return el('span', s === 'buy' ? 'up' : 'down', s === 'buy' ? 'Buy' : 'Sell'); } },
