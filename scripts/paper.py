@@ -11,7 +11,7 @@ Strategies
              21 crosses above 50 -> sell an ATM put; crosses below -> sell an ATM call. Held until the opposite cross;
              rolled to the next expiry at the exit time on its expiry day. No stop-loss.
 Straddle and strangle are adjusted delta-neutral: every 30 s the net delta (Black-Scholes from each leg's live premium;
-Black-76 for MCX options on futures, r 6.5%) is checked; beyond +/-0.10 per lot (at least 2 minutes after the last change)
+Black-76 for MCX options on futures, r 6.5%) is checked; beyond +/-0.30 per lot (at least 2 minutes after the last change)
 the untested (cheaper) leg is rolled to the strike, no further than ATM, that brings delta closest to zero; if even ATM is
 not enough the whole position is re-centred (straddle: new ATM; strangle: new +/-1%). Rolled legs' P&L is booked inside
 the same trade, so the 30% stop-loss applies to the day's total.
@@ -33,7 +33,7 @@ EMA_FAST, EMA_SLOW, BAR = 21, 50, 900
 MIN_BARS = 60
 TIMES = {"NSE": ("09:20", "15:15"), "MCX": ("09:15", "23:15")}
 MAX_TRADES = 20000
-DELTA_BAND, ADJ_GAP, RATE, MIN_GAIN = 0.10, 120, 0.065, 0.05   # roll only if |delta| falls by >= MIN_GAIN
+DELTA_BAND, ADJ_GAP, RATE, MIN_GAIN = 0.30, 120, 0.065, 0.05   # roll only if |delta| falls by >= MIN_GAIN
 CLOSE_T = {"NSE": "15:30", "MCX": "23:30"}
 
 
