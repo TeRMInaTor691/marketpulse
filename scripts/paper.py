@@ -343,7 +343,9 @@ class Paper:
                     signals[n] = sig
                     self.st["ema"][n]["side"] = "PE" if sig == "up" else "CE"
             D = self.st["done"].setdefault(n, {})
-            if o_t <= now < min(o_t + dt.timedelta(minutes=60), x_t):   # a late start (workflow gap) skips the day
+            # a late start (workflow gap) skips the day, except on the very first day, which starts whenever it is switched on
+            first = self.st.setdefault("started", today.isoformat()) == today.isoformat()
+            if o_t <= now < (x_t - dt.timedelta(minutes=30) if first else min(o_t + dt.timedelta(minutes=60), x_t)):
                 e = self.expiry(n, today, 0 if P["mkt"] == "NSE" else 1)
                 if e and sp.get(e):
                     s = sp[e]
