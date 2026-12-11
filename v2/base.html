@@ -145,6 +145,34 @@
       <p class="note">At-the-money call + put for every expiry up to the current monthly one (Nifty: weeklies + monthly; Bank Nifty: monthly only, as it has no weeklies; MCX crude oil, gold and silver: monthly options on futures, so ATM is measured against the underlying futures contract, and the line covers MCX hours, 9 am to 11:55 pm). Pick an expiry, or click a row in the table, to chart it over its whole life, on 15-minute candles: at each point the strike closest to the index (hover to see it), so the strike changes as Nifty moves. Market hours only; nights and weekends are squeezed out. Prices from Angel One, refreshed every 15 minutes in market hours. Not investment advice.</p>
     </div>
 
+    <div class="card" id="pt-card">
+      <div class="card-head">
+        <h2>Paper trading · 1 lot</h2>
+        <div class="seg" id="pt-u" role="group" aria-label="Underlying" style="flex-wrap:wrap">
+          <button type="button" data-v="" aria-pressed="true">All</button>
+          <button type="button" data-v="NIFTY">Nifty</button>
+          <button type="button" data-v="BANKNIFTY">Bank Nifty</button>
+          <button type="button" data-v="CRUDEOIL">Crude oil</button>
+          <button type="button" data-v="GOLD">Gold</button>
+          <button type="button" data-v="SILVER">Silver</button>
+        </div>
+      </div>
+      <p class="note" id="pt-updated">Loading paper trades…</p>
+      <div class="kpis" id="pt-kpis"></div>
+      <h3 style="margin-top:16px">Scoreboard</h3>
+      <div class="tbl-wrap"><table id="pt-score"></table></div>
+      <h3 style="margin-top:16px">Running total of booked P&amp;L</h3>
+      <div id="pt-legend"></div>
+      <div class="chart" id="pt-chart" style="min-height:240px"></div>
+      <h3 style="margin-top:16px">Open positions</h3>
+      <div class="tbl-wrap short"><table id="pt-open"></table></div>
+      <h3 style="margin-top:16px">21 / 50 EMA signal (15-minute candles)</h3>
+      <div class="tbl-wrap short"><table id="pt-ema"></table></div>
+      <h3 style="margin-top:16px">Trade log</h3>
+      <div class="tbl-wrap"><table id="pt-log"></table></div>
+      <p class="note">Paper trades only: no real orders are placed. One lot each (Nifty 65, Bank Nifty 30, crude oil 100 barrels, gold 1 kg, silver 30 kg). <b>Short straddle</b>: sell the at-the-money call and put. <b>Short strangle</b>: sell the call nearest 1% above the price and the put nearest 1% below. <b>Double calendar</b>: sell the near-expiry ATM call and put, and buy the next expiry's call and put at the same strike, which is roughly delta-neutral. These three are intraday: in at 9:20 am (NSE) or 9:15 am (MCX), out at 3:15 pm (NSE) or 11:15 pm (MCX), or earlier if the loss reaches 30% of the premium collected (calendar: 30% of the amount paid). They use the nearest expiry (MCX: nearest with at least a day left; MCX options are monthly, Bank Nifty has no weeklies). <b>21/50 EMA</b>: on 15-minute candles of the index (MCX: the futures contract behind the options), when the 21 EMA crosses above the 50 EMA it sells an ATM put; when it crosses below, it sells an ATM call. The position is held until the opposite cross, with no stop-loss, and rolls to the next expiry on expiry day. Prices are Angel One last traded prices, checked every 30 seconds. Brokerage, taxes, slippage and margin are not counted. Not investment advice.</p>
+    </div>
+
     <div class="kpis" id="lv-kpis"></div>
 
     <div class="grid g2">
@@ -845,8 +873,9 @@
 <div id="tip" hidden></div>
 
 <script src="assets/vendor/d3.min.js?v=7.8.5"></script>
-<script src="assets/app.js?v=202612111000"></script>
+<script src="assets/app.js?v=202612111200"></script>
 <script src="assets/backtest.js?v=202612091500"></script>
 <script src="assets/ipo.js?v=202612102200"></script>
+<script src="assets/paper.js?v=202612111200"></script>
 </body>
 </html>

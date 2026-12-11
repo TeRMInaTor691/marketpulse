@@ -16,6 +16,7 @@ import datetime as dt, json, os, subprocess, sys, time, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import straddle as S  # noqa: E402  (login, quotes, contracts, UNDERLYINGS, SCRIP)
+import paper as PT  # noqa: E402  (paper trading, `paper` branch)
 
 BASE, END = sys.argv[1], float(sys.argv[2])
 IST = S.IST
@@ -32,8 +33,8 @@ def blob(data):
     return git("hash-object", "-w", "--stdin", inp=data)
 
 
-def push(files, note):
-    """files: {path: text}; one commit with exactly these files, force-pushed to `live`."""
+def push(files, note, branch="live"):
+    """files: {path: text}; one commit with exactly these files, force-pushed to `branch` (default `live`)."""
     rows, sub = [], {}
     for p, txt in files.items():
         if "/" in p:
@@ -46,10 +47,10 @@ def push(files, note):
     tree = git("mktree", inp="\n".join(rows) + "\n")
     commit = git("commit-tree", tree, "-m", note)
     for k in range(3):
-        if subprocess.run(["git", "push", "-q", "-f", "origin", f"{commit}:refs/heads/live"], capture_output=True).returncode == 0:
+        if subprocess.run(["git", "push", "-q", "-f", "origin", f"{commit}:refs/heads/{branch}"], capture_output=True).returncode == 0:
             return True
         time.sleep(3)
-    print("WARN tick: push failed", flush=True)
+    print(f"WARN tick: push to {branch} failed", flush=True)
     return False
 
 
@@ -71,6 +72,12 @@ def main():
     ticks = []          # recent ticks (dicts), newest last
     base_sig = None
     fails = 0
+    try:   # paper-trading state carried over from the previous run
+        subprocess.run(["git", "fetch", "-q", "--depth", "1", "origin", "paper"], capture_output=True, timeout=60)
+        paper = PT.Paper(json.loads(git("show", "origin/paper:paper.json")))
+    except Exception:
+        paper = PT.Paper({})
+    paper_push = 0.0
     while time.time() < END:
         now = dt.datetime.now(IST)
         nse, mcx = open_now(("09:15", "15:30"), now), open_now(("09:00", "23:55"), now)
@@ -87,9 +94,14 @@ def main():
                 if master is None or planned != now.date():
                     master = json.loads(urllib.request.urlopen(S.SCRIP, timeout=120).read())
                     plans = {U["name"]: S.contracts(master, U, now) for U in S.UNDERLYINGS}
+                    paper.replan(master, now)
                     planned, master = now.date(), True   # plans kept; drop the 39 MB list
                 tick = one_tick(key, jwt, plans, now, nse, mcx)
                 fails = 0
+                try:
+                    paper.step(key, jwt, now, {"NSE": nse, "MCX": mcx})
+                except Exception as e:
+                    print(f"WARN paper: {type(e).__name__}: {str(e)[:160]}", flush=True)
             except Exception as e:
                 fails += 1
                 print(f"WARN tick: {type(e).__name__}: {str(e)[:160]}", flush=True)
@@ -111,8 +123,14 @@ def main():
         elif lj and sig != base_sig:   # markets shut: still publish a fresh snapshot
             if push({"live.json": lj, "straddle_series.json": sj or "{}"}, f"live: {now:%Y-%m-%d %H:%M} IST"):
                 base_sig = sig
+        if paper.dirty and (paper.event or time.time() - paper_push >= 120):
+            if push({"paper.json": paper.dump()}, f"paper: {now:%Y-%m-%d %H:%M:%S} IST", branch="paper"):
+                paper.dirty = paper.event = False
+                paper_push = time.time()
         nxt = (time.time() // 30 + 1) * 30 + 4      # 4 s after the next half-minute
         time.sleep(max(1.0, nxt - time.time()))
+    if paper.dirty:
+        push({"paper.json": paper.dump()}, f"paper: {dt.datetime.now(IST):%Y-%m-%d %H:%M:%S} IST", branch="paper")
 
 
 def one_tick(key, jwt, plans, now, nse, mcx):
