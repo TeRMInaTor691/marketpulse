@@ -18,7 +18,7 @@ the same trade, so the 30% stop-loss applies to the day's total.
 Intraday trades enter at NSE 09:20 / MCX 09:15 IST and exit at NSE 15:15 / MCX 23:15, or earlier at a stop-loss of 30%
 of the premium collected (calendar: 30% of the net debit). Expiry: NSE nearest (incl. expiry day); MCX nearest with at
 least 1 day left (expiry-day MCX options are thin). The EMA trade always uses an expiry with at least 1 day left.
-Fills at the last traded price; no brokerage, taxes or slippage. State lives in paper.json on the `paper` branch.
+Fills and marks at the mid of the best bid / ask (last traded price when one side is empty); no brokerage, taxes or slippage. State lives in paper.json on the `paper` branch.
 """
 import datetime as dt, json, math, os, threading, time
 
@@ -181,7 +181,7 @@ class Paper:
             qs = quotes(key, jwt, {P["exch"]: {P["legs"][e][k][typ][0] for k in cands}})
             rest = sum(l["side"] * delta(spot, l["strike"], T, l["mark"], l["type"], fut) for l in other)
             for k in cands:
-                v = float((qs.get(P["legs"][e][k][typ][0]) or {}).get("ltp") or 0)
+                v = opx(qs.get(P["legs"][e][k][typ][0]))
                 if v > 0:
                     nd2 = rest - delta(spot, k, T, v, typ, fut)
                     if best is None or abs(nd2) < abs(best[2]):
@@ -198,7 +198,7 @@ class Paper:
             qs = quotes(key, jwt, {P["exch"]: {P["legs"][e][tgt[t]][t][0] for t in tgt}})
             moves = []
             for l in p["legs"]:
-                v = float((qs.get(P["legs"][e][tgt[l["type"]]][l["type"]][0]) or {}).get("ltp") or 0)
+                v = opx(qs.get(P["legs"][e][tgt[l["type"]]][l["type"]][0]))
                 if v <= 0:
                     return False
                 if l["strike"] != tgt[l["type"]]:
@@ -384,7 +384,7 @@ class Paper:
             if n not in ready:
                 continue
             for l in p["legs"]:
-                v = px(q2.get(l["tok"]))
+                v = opx(q2.get(l["tok"]))
                 if v > 0:
                     l["mark"] = v
             p["mark_pnl"], p["marked"] = round(self.pnl(p), 2), now.isoformat(timespec="seconds")
@@ -412,7 +412,7 @@ class Paper:
         for n, strat, legs, spot in wants:
             if strat == "ema" and any(p["u"] == n and p["strategy"] == "ema" for p in self.st["open"]):
                 continue   # the opposite position could not be closed this tick
-            prices = [px(q2.get(l["tok"])) for l in legs]
+            prices = [opx(q2.get(l["tok"])) for l in legs]
             if not all(v > 0 for v in prices):
                 continue
             for l, v in zip(legs, prices):
@@ -442,6 +442,21 @@ class Paper:
         self.st["rules"] = {"sl_pct": SL_PCT, "delta_band": DELTA_BAND, "adjust_gap_s": ADJ_GAP, "strangle_otm": STRANGLE_OTM, "ema": [EMA_FAST, EMA_SLOW], "bar_minutes": BAR // 60,
                             "times": TIMES, "lots": {n: P["mult"] for n, P in self.plans.items()}}
         return json.dumps(self.st, separators=(",", ":"), default=str)
+
+
+def opx(q):
+    """Option price for fills and marks: mid of the best bid and ask when both sides are quoted (thin MCX options often
+    show a stale last trade), else the last traded price."""
+    if not q:
+        return 0.0
+    d = q.get("depth") or {}
+    try:
+        b, a = float(d["buy"][0]["price"] or 0), float(d["sell"][0]["price"] or 0)
+    except (KeyError, IndexError, TypeError, ValueError):
+        b = a = 0.0
+    if b > 0 and a >= b:
+        return round((a + b) / 2, 2)
+    return float(q.get("ltp") or 0)
 
 
 def quotes(key, jwt, toks):
