@@ -72,14 +72,33 @@
     try {
       const r = await fetch(RAW + 'paper.json', { cache: 'no-store' });
       if (!r.ok) throw new Error(r.status);
-      P = await r.json();
+      const N = await r.json();
+      if (P && P.updated && N.updated && N.updated < P.updated) return;   // the cached file is older than the last tick
+      P = N;
     } catch (e) {
       if (!P) $('#pt-updated').textContent = 'Paper trading starts with the next market session; results will appear here.';
       return;
     }
-    const L = P.rules || {};
-    $('#pt-updated').textContent = `Updated ${when(P.updated)} IST · lots: ` + Object.entries(L.lots || {}).map(([u, q]) => `${U[u] || u} ${F.int(q)}`).join(', ');
+    showUpdated();
     paint();
+  }
+
+  // every 30 s in market hours: the tick file carries open positions + today's closed trades (scripts/paper.py view())
+  let lastPt = '';
+  document.addEventListener('mp:tick', (ev) => {
+    const pt = ev.detail && ev.detail.pt;
+    if (!P || !pt || !pt.updated || pt.updated <= lastPt || (P.updated && pt.updated < P.updated)) return;
+    lastPt = pt.updated;
+    P.open = pt.open || [];
+    const ids = new Set((pt.today || []).map((t) => t.id));
+    P.trades = (P.trades || []).filter((t) => !ids.has(t.id)).concat(pt.today || []);
+    P.updated = pt.updated;
+    showUpdated();
+    if (location.hash.split('/')[0] === '#live') paint();
+  });
+  function showUpdated() {
+    const L = P.rules || {};
+    $('#pt-updated').textContent = `Updated ${when(P.updated)} IST · P&L refreshes every 30 seconds in market hours · lots: ` + Object.entries(L.lots || {}).map(([u, q]) => `${U[u] || u} ${F.int(q)}`).join(', ');
   }
 
   function start() {

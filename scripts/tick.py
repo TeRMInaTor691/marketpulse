@@ -100,6 +100,8 @@ def main():
                 fails = 0
                 try:
                     paper.step(key, jwt, now, {"NSE": nse, "MCX": mcx})
+                    if tick:   # live paper P&L for the page, every 30 s
+                        tick["pt"] = paper.view(now)
                 except Exception as e:
                     print(f"WARN paper: {type(e).__name__}: {str(e)[:160]}", flush=True)
             except Exception as e:

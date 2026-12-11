@@ -1626,6 +1626,7 @@
     const T0 = await fetchTick(); if (!T0) { tickMiss++; return; } tickMiss = 0;
     const T = T0;
     lastTick = T;
+    document.dispatchEvent(new CustomEvent('mp:tick', { detail: T }));   // paper trading (assets/paper.js) reads T.pt
     if (applyTick(T)) { try { renderLive(); } catch (e) { console.error('renderLive', e); } document.dispatchEvent(new CustomEvent('mp:live', { detail: D.live })); }
   }
   setInterval(refreshTick, 30 * 1000);

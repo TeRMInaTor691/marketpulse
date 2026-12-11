@@ -430,6 +430,12 @@ class Paper:
         self.st["markets"] = {n: {"open": n in ready, "exch": P["mkt"]} for n, P in self.plans.items()}
         self.st["updated"] = now.isoformat(timespec="seconds")
 
+    def view(self, now):
+        """What the page needs every 30 s (rides on the tick file): open positions + trades closed today."""
+        d = now.date().isoformat()
+        return {"updated": self.st.get("updated"), "open": self.st["open"],
+                "today": [t for t in self.st["trades"] if str(t.get("closed", ""))[:10] == d]}
+
     def dump(self):
         self.st["rules"] = {"sl_pct": SL_PCT, "delta_band": DELTA_BAND, "adjust_gap_s": ADJ_GAP, "strangle_otm": STRANGLE_OTM, "ema": [EMA_FAST, EMA_SLOW], "bar_minutes": BAR // 60,
                             "times": TIMES, "lots": {n: P["mult"] for n, P in self.plans.items()}}
