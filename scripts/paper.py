@@ -384,7 +384,7 @@ class Paper:
             if n not in ready:
                 continue
             for l in p["legs"]:
-                v = opx(q2.get(l["tok"]))
+                v = opx(q2.get(l["tok"]), l["mark"])
                 if v > 0:
                     l["mark"] = v
             p["mark_pnl"], p["marked"] = round(self.pnl(p), 2), now.isoformat(timespec="seconds")
@@ -444,9 +444,10 @@ class Paper:
         return json.dumps(self.st, separators=(",", ":"), default=str)
 
 
-def opx(q):
-    """Option price for fills and marks: the bid/ask mid when the spread is within 5% (thin MCX options often show a stale
-    last trade); with a wider spread the last trade clamped into [bid, ask]; with one side empty the last trade."""
+def opx(q, prev=None):
+    """Option price for fills and marks. Tight market (spread within 5%): the bid/ask mid. Wide market (thin MCX options,
+    whose last trade is often stale): the previous mark kept inside [bid, ask], so it only moves when the quotes force it
+    (no previous mark, e.g. at entry: the mid). One side empty: the previous mark, else the last trade."""
     if not q:
         return 0.0
     d = q.get("depth") or {}
@@ -457,10 +458,10 @@ def opx(q):
     ltp = float(q.get("ltp") or 0)
     if b > 0 and a >= b:
         mid = (a + b) / 2
-        if a - b <= 0.05 * mid or ltp <= 0:   # tight market: the mid
+        if a - b <= 0.05 * mid or not prev:
             return round(mid, 2)
-        return round(min(max(ltp, b), a), 2)  # wide market (far-month MCX): last trade, kept inside bid-ask
-    return ltp
+        return round(min(max(prev, b), a), 2)
+    return prev or ltp
 
 
 def quotes(key, jwt, toks):
