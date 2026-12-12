@@ -1,0 +1,34 @@
+# Parity + speed test of the paper-trading engines: Python (scripts/paper.py) vs the Rust port (rust/paper-rs).
+# Both replay the same simulated market; the job fails if their books differ. Prints each engine's decision time per tick.
+name: Paper engine parity (Python vs Rust)
+on:
+  push:
+    branches: [main, rust-paper]
+    paths: ['rust/**', 'scripts/paper.py', 'scripts/paper_rs.py', '.github/workflows/paper-rs.yml']
+  workflow_dispatch:
+    inputs:
+      days:
+        description: 'Simulated trading days'
+        default: '3'
+permissions:
+  contents: read
+jobs:
+  parity:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            rust/paper-rs/target
+          key: paper-rs-${{ runner.os }}-${{ hashFiles('rust/paper-rs/Cargo.toml', 'rust/paper-rs/src/**') }}
+          restore-keys: paper-rs-${{ runner.os }}-
+      - name: Build the Rust engine
+        run: cargo build --release --manifest-path rust/paper-rs/Cargo.toml
+      - name: Angel One instrument list
+        run: curl -sSfL --retry 3 -o /tmp/scrip.json https://margincalculator.angelone.in/OpenAPI_File/files/OpenAPIScripMaster.json
+      - name: Parity and timing
+        run: python3 -I rust/paper-rs/parity.py /tmp/scrip.json ${{ inputs.days || '3' }}

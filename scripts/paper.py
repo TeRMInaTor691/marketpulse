@@ -35,6 +35,7 @@ TIMES = {"NSE": ("09:20", "15:15"), "MCX": ("09:15", "23:15")}
 MAX_TRADES = 20000
 DELTA_BAND, ADJ_GAP, RATE, MIN_GAIN = 0.30, 120, 0.065, 0.05   # roll only if |delta| falls by >= MIN_GAIN
 CLOSE_T = {"NSE": "15:30", "MCX": "23:30"}
+SEED_HOOKS = []     # f(underlying, token, candles): the Rust engine (paper_rs.py) gets the same EMA history
 
 
 # ------------------------------------------------------------------ greeks
@@ -244,6 +245,11 @@ class Paper:
                 S.DEADLINE[0] = max(S.DEADLINE[0], time.time() + 600)
                 x, tok, _ = src
                 c = S.candles(key, jwt, x, tok, now - dt.timedelta(days=10), now)
+                for f in SEED_HOOKS:
+                    try:
+                        f(n, tok, c)
+                    except Exception:
+                        pass
                 E = self.st["ema"].get(n)
                 if E and E.get("tok") == tok:
                     cur = int(time.time()) // BAR * BAR

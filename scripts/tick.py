@@ -17,6 +17,7 @@ import datetime as dt, json, os, subprocess, sys, time, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import straddle as S  # noqa: E402  (login, quotes, contracts, UNDERLYINGS, SCRIP)
 import paper as PT  # noqa: E402  (paper trading, `paper` branch)
+import paper_rs as RS  # noqa: E402  (the same rules in Rust, side by side, `paper-rs` branch)
 
 BASE, END = sys.argv[1], float(sys.argv[2])
 IST = S.IST
@@ -77,7 +78,9 @@ def main():
         paper = PT.Paper(json.loads(git("show", "origin/paper:paper.json")))
     except Exception:
         paper = PT.Paper({})
-    paper_push = 0.0
+    paper_push = rs_push = 0.0
+    rs_book = load_rs(paper)
+    rust = RS.Rust(rs_book, binpath=RS.BIN if rs_book is not None else "")
     while time.time() < END:
         now = dt.datetime.now(IST)
         nse, mcx = open_now(("09:15", "15:30"), now), open_now(("09:00", "23:55"), now)
@@ -95,15 +98,25 @@ def main():
                     master = json.loads(urllib.request.urlopen(S.SCRIP, timeout=120).read())
                     plans = {U["name"]: S.contracts(master, U, now) for U in S.UNDERLYINGS}
                     paper.replan(master, now)
+                    rust.replan(paper.plans)
                     planned, master = now.date(), True   # plans kept; drop the 39 MB list
                 tick = one_tick(key, jwt, plans, now, nse, mcx)
                 fails = 0
+                pyms = None
                 try:
+                    RS.begin()
                     paper.step(key, jwt, now, {"NSE": nse, "MCX": mcx})
+                    pyms = RS.py_ms()
                     if tick:   # live paper P&L for the page, every 30 s
                         tick["pt"] = paper.view(now)
                 except Exception as e:
                     print(f"WARN paper: {type(e).__name__}: {str(e)[:160]}", flush=True)
+                rust.step(key, jwt, now, {"NSE": nse, "MCX": mcx}, pyms)   # same rules in Rust, on the same quotes
+                if tick and rust.ok:
+                    v = rust.view(now)
+                    if v is not None:
+                        tick["pt_rs"] = v
+                        tick["pt_cmp"] = rust.compare(tick.get("pt"), v)
             except Exception as e:
                 fails += 1
                 print(f"WARN tick: {type(e).__name__}: {str(e)[:160]}", flush=True)
@@ -129,10 +142,38 @@ def main():
             if push({"paper.json": paper.dump()}, f"paper: {now:%Y-%m-%d %H:%M:%S} IST", branch="paper"):
                 paper.dirty = paper.event = False
                 paper_push = time.time()
+        if rust.ok and rust.dirty and (rust.event or time.time() - rs_push >= 120):
+            s = rust.dump()
+            if s and push({"paper_rs.json": s}, f"paper-rs: {now:%Y-%m-%d %H:%M:%S} IST", branch="paper-rs"):
+                rust.dirty = rust.event = False
+                rs_push = time.time()
         nxt = (time.time() // 30 + 1) * 30 + 4      # 4 s after the next half-minute
         time.sleep(max(1.0, nxt - time.time()))
     if paper.dirty:
         push({"paper.json": paper.dump()}, f"paper: {dt.datetime.now(IST):%Y-%m-%d %H:%M:%S} IST", branch="paper")
+    if rust.ok and rust.dirty:
+        s = rust.dump()
+        if s:
+            push({"paper_rs.json": s}, f"paper-rs: {dt.datetime.now(IST):%Y-%m-%d %H:%M:%S} IST", branch="paper-rs")
+
+
+def load_rs(paper):
+    """The Rust engine's book from the `paper-rs` branch. First run: a copy of the Python book's open positions and EMA
+    state (no closed trades), so both start level. None when the branch exists but could not be read (never overwrite it)."""
+    try:
+        heads = subprocess.run(["git", "ls-remote", "--heads", "origin", "paper-rs"], capture_output=True, text=True, timeout=60)
+        if heads.returncode == 0 and not heads.stdout.strip():
+            st = json.loads(json.dumps(paper.st, default=str))
+            st.update(trades=[], copied_from_python=dt.datetime.now(IST).isoformat(timespec="seconds"))
+            st.pop("cmp", None)
+            print("OK paper-rs: new book, copied from the Python engine's open positions and EMA state", flush=True)
+            return st
+        subprocess.run(["git", "fetch", "-q", "--depth", "1", "origin", "+refs/heads/paper-rs:refs/remotes/origin/paper-rs"],
+                       capture_output=True, timeout=60, check=True)
+        return json.loads(git("show", "origin/paper-rs:paper_rs.json"))
+    except Exception as e:
+        print(f"WARN paper-rs: book did not load ({type(e).__name__}: {str(e)[:120]}); Rust engine off this run", flush=True)
+        return None
 
 
 def one_tick(key, jwt, plans, now, nse, mcx):
