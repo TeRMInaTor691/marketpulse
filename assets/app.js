@@ -232,6 +232,7 @@
       if (!rows.length) { const tr = tb.insertRow(); tb.replaceChildren(tr); const td = tr.insertCell(); td.colSpan = cols.length; td.className = 'empty'; td.textContent = opts.empty || 'Nothing matches.'; return; }
       tb.replaceChildren(...rows.map((r) => {
         const tr = el('tr');
+        const sym = typeof r.symbol === 'string' ? r.symbol : typeof r.s === 'string' ? r.s : null; if (sym) { tr.dataset.sym = sym.trim(); const nm = r.name || r.n; if (typeof nm === 'string') tr.dataset.nm = nm.trim(); }   // assets/chart.js makes it a chart link
         cols.forEach((c) => {
           const v = get(c, r); const td = el('td', [c.num ? 'n' : '', c.wrap ? 'w' : ''].join(' ').trim());
           const out = c.fmt ? c.fmt(v, r) : (v == null || v === '' ? '—' : v);
@@ -275,7 +276,7 @@
   const PAGES = { overview: 'Overview', live: 'Live today', markets: 'Indices', rotation: 'Sector rotation', highs: 'Highs', dma: '200-DMA', results: 'Results calendar', concalls: 'Concalls', guidance: 'Guidance changes', cash: 'Cash market volumes', deals: 'Bulk & block deals', fno: 'F&O positioning', skew: 'Volatility skew', mcx: 'MCX commodities', ipo: 'IPOs & GMP', backtest: 'Backtest', about: 'About' };
   let current = null;
   function route() {
-    let p = location.hash.replace('#', '').split('/')[0];   // #backtest/<state> carries a shared strategy
+    let p = location.hash.replace('#', '').split(/[/?]/)[0];   // #backtest/<state> carries a shared strategy; #page?chart=SYM opens a stock chart
     if (!PAGES[p]) p = 'overview';
     $$('.page').forEach((s) => { s.hidden = s.dataset.page !== p; });
     $$('.nav a').forEach((a) => { if (a.getAttribute('href') === '#' + p) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });

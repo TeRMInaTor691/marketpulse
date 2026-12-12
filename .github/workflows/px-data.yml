@@ -1,0 +1,37 @@
+# Daily price history for every NSE stock (scripts/px_data.py), for the stock chart popup (assets/chart.js).
+# Kept on the `px` branch as ONE force-pushed commit (thousands of files change every night; main's history stays small).
+# The first 5-year backfill takes a few runs (each works stalest-first within its budget), then each run only appends.
+name: Stock price data
+on:
+  schedule:
+    - cron: '0 13 * * 1-5'    # 18:30 IST, after Yahoo has the day's close
+    - cron: '30 21 * * *'     # 03:00 IST, catch-up / backfill
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: px-data
+  cancel-in-progress: false
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 58
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Fetch prices
+        env:
+          BUDGET_MIN: '45'
+        run: |
+          git clone -q --depth 1 -b px "https://github.com/${GITHUB_REPOSITORY}.git" px 2>/dev/null || mkdir -p px
+          rm -rf px/.git
+          python3 -I scripts/px_data.py px
+      - name: Publish px branch
+        run: |
+          cd px
+          git init -q -b px
+          git config user.name "marketpulse price data"; git config user.email "routine@users.noreply.github.com"
+          git add -A
+          git commit -qm "prices: $(TZ=Asia/Kolkata date '+%Y-%m-%d %H:%M') IST"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${GITHUB_REPOSITORY}.git" px:px

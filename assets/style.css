@@ -331,3 +331,41 @@ dl.ipo-facts dt { color: var(--muted); } dl.ipo-facts dd { margin: 0; font-weigh
 @media (max-width: 900px) { .ipo-det { grid-template-columns: 1fr; } .ipo-det .ipo-sec:first-child, .ipo-det .ipo-sec:last-child { grid-column: 1; grid-row: auto; } }
 .ipo-det { position: sticky; left: 16px; }
 dl.ipo-facts dd { overflow-wrap: anywhere; }
+
+/* ---------- stock chart popup (assets/chart.js) ---------- */
+.sym-link { cursor: pointer; text-decoration: underline dotted; text-decoration-color: var(--faint); text-underline-offset: 3px; }
+.sym-link:hover { text-decoration: underline; text-decoration-color: var(--accent); color: var(--accent); }
+li.sym-link, #lv-heat > .sym-link { text-decoration: none; }
+li.sym-link:hover .nm small, #lv-heat > .sym-link:hover .hn { color: var(--accent); text-decoration: underline; }
+#lv-heat > .sym-link:hover { color: inherit; outline: 1px solid var(--accent); }
+.sym-ico { border: 0; background: none; padding: 0 0 0 6px; cursor: pointer; color: var(--faint); vertical-align: -2px; }
+.sym-ico svg { width: 15px; height: 15px; }
+.sym-ico:hover { color: var(--accent); }
+.sym-find input { width: 170px; font: 13px var(--f-body); color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 999px; padding: 6px 12px; }
+.sym-find input:focus { outline: none; border-color: var(--accent); }
+@media (max-width: 640px) { .sym-find input { width: 104px; padding: 5px 10px; } }
+.sym-dlg { box-sizing: border-box; width: min(980px, calc(100vw - 24px)); max-width: calc(100vw - 24px); overflow-x: hidden; max-height: calc(100vh - 24px); padding: 18px 20px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink); box-shadow: 0 20px 60px rgba(0,0,0,.25); overflow: auto; }
+.sym-dlg::backdrop { background: rgba(8, 12, 20, .55); }
+.sd-head { display: grid; grid-template-columns: 1fr auto auto; gap: 4px 18px; align-items: start; }
+.sd-head h2 { margin: 0; font: 700 20px/1.25 var(--f-display); letter-spacing: -0.01em; }
+.sd-sym { font-family: var(--f-mono); font-weight: 600; color: var(--ink); }
+.sd-px { text-align: right; }
+.sd-last { display: block; font-size: 20px; font-weight: 600; }
+.sd-chg { font-size: 13px; }
+.sd-x { border: 0; background: var(--surface-2); width: 32px; height: 32px; border-radius: 50%; font-size: 20px; line-height: 1; cursor: pointer; color: var(--muted); }
+.sd-x:hover { color: var(--ink); }
+.sd-ctl { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 14px 0 6px; }
+.sd-ret { font-size: 12px; white-space: pre-wrap; }
+.sd-read { font-size: 12px; color: var(--muted); min-height: 18px; margin: 4px 0 2px; }
+.sd-read b { color: var(--ink); font-weight: 600; margin-right: 6px; }
+.sd-read .k { margin-right: 14px; }
+.sd-read .k::before { content: ""; display: inline-block; width: 16px; height: 0; border-top: 2px solid; vertical-align: middle; margin-right: 6px; }
+.sd-read .k50, .sd-read .k50::before { color: var(--s2); }
+.sd-read .k200, .sd-read .k200::before { color: var(--s4); }
+.sd-read .k200::before { border-top-style: dashed; }
+.sd-plot { width: 100%; min-width: 0; min-height: 260px; }
+.sd-plot svg { display: block; max-width: none; }
+.sd-wait { padding: 100px 0; text-align: center; }
+.sd-ax { font: 11px var(--f-mono); fill: var(--muted); }
+.sd-foot { margin: 8px 0 0; font-size: 12px; }
+@media (max-width: 640px) { .sym-dlg { padding: 14px 12px 10px; } .sd-head { grid-template-columns: 1fr auto; } .sd-px { grid-column: 1; grid-row: 2; text-align: left; } .sd-x { grid-column: 2; grid-row: 1; } }
